@@ -1,5 +1,6 @@
 """단선율 MusicXML과 압축 MusicXML에서 연주 순서대로 정간보를 만든다."""
 import argparse
+from itertools import groupby
 from fractions import Fraction
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -7,7 +8,7 @@ from zipfile import BadZipFile, ZipFile
 
 from openpyxl import Workbook
 
-from gyetojeong_file.gyetojeong import BASE, convert
+from gyetojeong_file.gyetojeong import BASE, convert, parse_event
 from gyetojeong_file.pdf_score import play_order
 
 
@@ -34,8 +35,9 @@ def document(path):
         return read(score.attrib["full-path"])
 
 
-def parse_note(note, divisions):
-    if any(note.find(tag) is not None for tag in ("chord", "grace", "time-modification")):
+def parse_note(note, divisions, allow_chord=False):
+    if any(note.find(tag) is not None for tag in ("grace", "time-modification")) or (
+            not allow_chord and note.find("chord") is not None):
         raise ValueError("화음, 꾸밈음, 잇단음표는 지원하지 않습니다.")
     ticks = Fraction(note.findtext("duration", "0")) * 4 / divisions
     if ticks <= 0 or ticks.denominator != 1:
@@ -57,12 +59,61 @@ def parse_note(note, divisions):
     return pitch, int(ticks), lyric, ties
 
 
-def parse_part(root, part_id=None):
+def piano_line(measure, divisions, staff, voice):
+    """Build a sixteenth-note timeline, retaining the highest sounding note."""
+    cursor = end = 0
+    onset = None
+    slots = [None] * 16
+    for item in measure:
+        if item.tag not in ("note", "backup", "forward"):
+            continue
+        length = Fraction(item.findtext("duration", "0")) * 4 / divisions
+        if length <= 0 or length.denominator != 1:
+            raise ValueError("16분음표 단위 길이가 필요합니다.")
+        ticks = int(length)
+        if item.tag != "note":
+            cursor += ticks if item.tag == "forward" else -ticks
+            onset = None
+        else:
+            if item.find("chord") is None:
+                onset = cursor
+                cursor += ticks
+            if onset is None or onset + ticks > 16:
+                raise ValueError("화음 위치나 마디 길이를 확인하세요.")
+            end = max(end, onset + ticks)
+            if (item.findtext("staff", "1") == str(staff)
+                    and (not voice or item.findtext("voice", "1") == voice)
+                    and item.find("rest") is None):
+                note = parse_note(item, divisions, allow_chord=True)
+                (name, octave, sign), _, _, _ = note
+                midi = parse_event(dict(gyenames=name, octave=str(octave), accidental=sign), 0).pitch
+                event = (midi, onset, note)
+                for pos in range(onset, onset + ticks):
+                    if slots[pos] is None or midi > slots[pos][0]:
+                        slots[pos] = event
+        if not 0 <= cursor <= 16:
+            raise ValueError("성부의 박자 위치를 확인하세요.")
+        end = max(end, cursor)
+
+    result = []
+    for event, group in groupby(slots[:end]):
+        duration = len(list(group))
+        if event is None:
+            result.append((("쉼", None, ""), duration, "", set()))
+        else:
+            pitch, _, lyric, ties = event[2]
+            result.append((pitch, duration, lyric, ties))
+    return result
+
+
+def parse_part(root, part_id=None, staff=None, voice=None):
     if root.tag != "score-partwise":
         raise ValueError("score-partwise MusicXML만 지원합니다.")
     part = next((p for p in root.findall("part") if not part_id or p.get("id") == part_id), None)
     if part is None:
         raise ValueError("파트 ID를 확인하세요.")
+    if voice and not staff:
+        raise ValueError("성부를 선택하려면 오선 번호를 지정하세요.")
     bars, divisions, pickup = [], None, 0
     measures = part.findall("measure")
     for i, m in enumerate(measures):
@@ -76,6 +127,8 @@ def parse_part(root, part_id=None):
                     raise ValueError(f"{number}마디 — 4/4박자만 지원합니다.")
                 if element.find("transpose") is not None:
                     raise ValueError("이조 악기는 실음으로 내보내 주세요.")
+            elif staff and element.tag in ("backup", "forward", "note"):
+                continue
             elif element.tag in ("backup", "forward"):
                 raise ValueError(f"{number}마디 — 단선율 파트를 선택하세요.")
             elif element.tag == "note":
@@ -93,6 +146,13 @@ def parse_part(root, part_id=None):
                     bar["ending"] = int(ending.get("number", "0"))
                     if bar["ending"] not in (1, 2):
                         raise ValueError("1·2번 괄호만 지원합니다.")
+        if staff:
+            if not divisions or divisions < 0:
+                raise ValueError(f"{number}마디 — divisions가 필요합니다.")
+            try:
+                bar["notes"] = piano_line(m, divisions, staff, voice)
+            except ValueError as exc:
+                raise ValueError(f"{number}마디 — {exc}") from exc
         total = sum(n[1] for n in bar["notes"])
         if i == 0 and 0 < total < 16:
             pickup = total/4
@@ -100,6 +160,8 @@ def parse_part(root, part_id=None):
             raise ValueError(f"{number}마디 — 합계 {total/4}박을 확인하세요.")
         bars.append(bar)
 
+    if staff and not any(n[0][0] != "쉼" for bar in bars for n in bar["notes"]):
+        raise ValueError("선택한 오선과 성부에 음표가 없습니다.")
     rows, pending = [], None
     for index in play_order(bars):
         for pitch, ticks, lyric, ties in bars[index]["notes"]:
@@ -116,9 +178,10 @@ def parse_part(root, part_id=None):
     return rows, pickup
 
 
-def generate(path, part=None, instrument="정악", shift=0, title=None, pdf=True, source=None):
+def generate(path, part=None, instrument="정악", shift=0, title=None, pdf=True, source=None,
+             staff=None, voice=None):
     root = document(path)
-    rows, pickup = parse_part(root, part)
+    rows, pickup = parse_part(root, part, staff, voice)
     if source and len(source["points"]) != len(rows):
         raise ValueError("음표와 원본 위치 수가 다릅니다. MusicXML을 확인하세요.")
     book = Workbook()
@@ -142,13 +205,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", type=Path)
     parser.add_argument("--part", help="파트 ID (기본은 첫 번째 파트)")
+    parser.add_argument("--staff", type=int, choices=(1, 2), help="피아노 오선 번호")
+    parser.add_argument("--voice", help="선택한 오선의 성부 번호")
     parser.add_argument("--instrument", choices=BASE, default="정악")
     parser.add_argument("--shift", type=int, default=0)
     parser.add_argument("--title")
     parser.add_argument("--no-pdf", action="store_true")
     args = parser.parse_args()
     try:
-        generate(args.file, args.part, args.instrument, args.shift, args.title, not args.no_pdf)
+        generate(args.file, args.part, args.instrument, args.shift, args.title, not args.no_pdf,
+                 staff=args.staff, voice=args.voice)
     except (OSError, ValueError, KeyError, ZeroDivisionError, BadZipFile, ET.ParseError) as exc:
         parser.error(str(exc))
 
