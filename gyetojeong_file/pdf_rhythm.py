@@ -136,7 +136,7 @@ def connect(system, previous, curves):
     return None
 
 
-def save_workbook(path, systems):
+def save_workbook(path, systems, order=None):
     """첫 시트에는 연주할 길이를, 두 번째 시트에는 원본 기호를 보존한다."""
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
@@ -150,15 +150,32 @@ def save_workbook(path, systems):
     detail.append(["쪽", "단", "마디", "시작 박(0 기준)", "음", "길이(박)", "붙임줄 연결", "X", "Y"])
     checks = book.create_sheet("마디 검사")
     checks.append(["쪽", "단", "마디", "박자표", "합계", "기준", "판정", "왼쪽 X", "오선 Y"])
+    by_bar = {}
     for s in systems:
         for b in s["measures"]:
+            by_bar[b["number"]] = []
             checks.append([s["page"], s["system"], b["number"], s["meter"], b["beats"],
                            b["expected"], b["rhythm"], b["left"], s["staff"]["top"]])
         for event in timeline(s):
             detail.append([s["page"], s["system"], event["measure"], event["offset"],
                            event.get("pitch", "쉼"), event["beats"], event.get("tie_in", False),
                            event["x"], event["y"]])
-            if event.get("tie_in"):
+            by_bar[event["measure"]].append(event)
+    expanded = order is not None
+    if expanded:
+        sequence = book.create_sheet("연주 순서")
+        sequence.append(["연주 마디", "원본 마디", "반복 차수"])
+        counts = {}
+        for i, number in enumerate(order, start=int(order[0] != 0)):
+            counts[number] = counts.get(number, 0) + 1
+            sequence.append([i, number, counts[number]])
+    previous = None
+    for number in order if expanded else by_bar:
+        for event in by_bar[number]:
+            tied = (event.get("tie_in") and previous and previous.get("tie_out")
+                    and event["midi"] == previous["midi"])
+            previous = event
+            if tied:
                 duration = score.cell(score.max_row, 3)
                 if duration.value is None or event["beats"] is None:
                     raise ValueError("붙임줄의 길이를 확인할 수 없습니다.")
@@ -171,7 +188,7 @@ def save_workbook(path, systems):
                 name = "도레미파솔라시"["CDEFGAB".index(written[0])]
                 octave = int(written[1:])-3
                 sign = {-1: "b", 0: "♮", 1: "#"}[event["alter"]]
-            score.append([name, octave, event["beats"], "", sign, event["measure"]])
+            score.append([name, octave, event["beats"], event.get("lyric", ""), sign, event["measure"]])
     for sheet in book:
         sheet.freeze_panes = "A2"
         sheet.auto_filter.ref = sheet.dimensions
@@ -179,4 +196,6 @@ def save_workbook(path, systems):
             sheet.column_dimensions[get_column_letter(cell.column)].width = 18
             cell.font = Font(bold=True, color="FFFFFF")
             cell.fill = PatternFill("solid", fgColor="18544C")
-    book.save(path.with_suffix(".rhythm.xlsx"))
+    output = path.with_suffix(".play.xlsx" if expanded else ".rhythm.xlsx")
+    book.save(output)
+    return output
