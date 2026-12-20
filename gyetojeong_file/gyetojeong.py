@@ -175,6 +175,24 @@ def render(events, title, instrument, shift, pickup=0, source=None):
             .replace("@PAGES@", "".join(pages)))
 
 
+def export_hwpx(events, title, instrument, shift, pickup):
+    if __package__:
+        from .hwpx_export import make_hwpx
+    else:
+        from hwpx_export import make_hwpx
+
+    slots = []
+    for beat in layout(events, pickup):
+        marks = {}
+        for offset, event in beat.items():
+            if isinstance(event, str):
+                marks[offset] = ("-", "")
+            else:
+                marks[offset] = (yul(event.pitch, instrument, shift), event.lyric)
+        slots.append(marks)
+    return make_hwpx(slots, title, instrument, shift)
+
+
 def convert(path, key=0, instrument="정악", shift=0, title=None, pdf=True, pickup=0, source=None):
     if instrument not in BASE or not -24 <= shift <= 24:
         raise ValueError("악기 또는 이조 범위를 확인하세요.")
@@ -190,6 +208,8 @@ def convert(path, key=0, instrument="정악", shift=0, title=None, pdf=True, pic
         if any(c.value is not None and str(c.value).strip() for c in row):
             sheet.cell(row[0].row, column, yul(next(items).pitch, instrument, shift))
     book.save(path.with_name(path.stem + "_hanja.xlsx"))
+    html.with_suffix(".hwpx").write_bytes(
+        export_hwpx(events, title or path.stem, instrument, shift, pickup))
     print(html)
     if pdf:
         from playwright.sync_api import sync_playwright

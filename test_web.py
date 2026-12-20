@@ -1,4 +1,6 @@
 import shutil
+from zipfile import ZipFile
+from xml.etree import ElementTree as ET
 import threading
 import unittest
 from pathlib import Path
@@ -40,6 +42,15 @@ class UploadTests(unittest.TestCase):
             self.assertNotEqual(page.inner_text(first), before)
             page.click(first)
             self.assertEqual(page.input_value("#pitch"), "48")
-            page.keyboard.press("Escape")
+            page.fill("#lyric", "봄")
+            page.click("#edit button[type=submit]")
+            with page.expect_download() as download:
+                page.click("#hwpx")
+            with ZipFile(download.value.path()) as archive:
+                xml = ET.fromstring(archive.read("Contents/section0.xml"))
+                words = [t.text for t in xml.iterfind(".//{*}t")]
+                self.assertIn("봄", words)
+                self.assertIn("㑣", words)
+                self.assertTrue(any("산조대금 · +13" in (t or "") for t in words))
             self.assertTrue(page.pdf().startswith(b"%PDF"))
             browser.close()

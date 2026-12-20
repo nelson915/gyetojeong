@@ -66,7 +66,7 @@ dialog p {color:#476560; font-size:13px}
 <button data-step="-12">−12</button><button data-step="-1">−1</button>
 <output></output><button data-step="1">+1</button><button data-step="12">+12</button>
 <button id="reset">원키</button><button id="undo" disabled>되돌리기</button>
-<button id="save">편집본 저장</button><button id="print">PDF 저장 · 인쇄</button></nav>
+<button id="save">편집본 저장</button><button id="hwpx" hidden>한글 저장</button><button id="print">PDF 저장 · 인쇄</button></nav>
 <div id="hint" role="status">율명이나 쉼표를 눌러 편집하세요.</div>
 <main>@PAGES@</main>
 <dialog id="editor" aria-labelledby="heading">
@@ -233,6 +233,28 @@ flute.onchange = () => update(shift);
 document.querySelectorAll('[data-step]').forEach(el =>
   el.onclick = () => update(shift + Number(el.dataset.step)));
 $('#reset').onclick = () => update(0);
+const hangul = $('#hwpx');
+hangul.hidden = !location.origin.startsWith('http');
+hangul.onclick = async () => {
+  hangul.disabled = true;
+  const title = $('h1').textContent;
+  try {
+    const response = await fetch(location.origin+'/hwpx', {
+      method:'POST', headers:{'X-Score':'1'},
+      body:JSON.stringify({title, instrument:flute.value, shift, events, pickup:state.pickup})
+    });
+    if (!response.ok) throw Error(await response.text());
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = title+'_정간보.hwpx';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  } catch (error) {
+    $('#hint').textContent = '한글 저장 실패 · '+error.message;
+  } finally {
+    hangul.disabled = false;
+  }
+};
 $('#print').onclick = () => window.print();
 $('#save').onclick = () => {
   state.instrument = flute.value;

@@ -1,5 +1,6 @@
 """개인용 로컬 악보 변환 서버."""
 import argparse
+import json
 import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -8,7 +9,7 @@ from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
 from gyetojeong_file import musicxml, pdf_score
-from gyetojeong_file.gyetojeong import convert
+from gyetojeong_file.gyetojeong import BASE, Event, convert, export_hwpx
 
 FOLDER = Path(__file__).parent
 EXTENSIONS = {".xml", ".musicxml", ".mxl", ".xlsx", ".pdf", ".jpg", ".jpeg", ".png"}
@@ -41,10 +42,30 @@ def preview(path, options):
     return book.with_name(book.stem + "_정간보.html").read_bytes()
 
 
+def edited_score(data):
+    state = json.loads(data)
+    instrument, shift = state["instrument"], state["shift"]
+    if instrument not in BASE or type(shift) is not int or abs(shift) > 24:
+        raise ValueError("악기와 이조 값을 확인하세요.")
+    events = []
+    total = 0
+    for row in state["events"]:
+        event = Event(**row)
+        if type(event.ticks) is not int or not 1 <= event.ticks <= 512:
+            raise ValueError("음표 길이를 확인하세요.")
+        if event.pitch is not None and (type(event.pitch) is not int or not 0 <= event.pitch <= 127):
+            raise ValueError("음높이를 확인하세요.")
+        total += event.ticks
+        events.append(event)
+    if not events or total > 51200:
+        raise ValueError("한 번에 100쪽 분량까지 저장할 수 있습니다.")
+    return export_hwpx(events, state["title"], instrument, shift, state["pickup"])
+
+
 class Handler(BaseHTTPRequestHandler):
     def reply(self, content, status=200, mime="text/html"):
         self.send_response(status)
-        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Type", mime + ("; charset=utf-8" if mime.startswith("text/") else ""))
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -53,6 +74,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             self.reply((FOLDER / "upload.html").read_bytes())
+        elif self.path == "/yul.otf":
+            self.reply((FOLDER / "yul.otf").read_bytes(), mime="font/otf")
         elif self.path == "/demo":
             self.reply((FOLDER.parent / "examples/두손.musicxml").read_bytes(), mime="application/xml")
         else:
@@ -60,12 +83,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlsplit(self.path)
-        if url.path != "/convert" or self.headers.get("X-Score") != "1":
+        if url.path not in ("/convert", "/hwpx") or self.headers.get("X-Score") != "1":
             return self.send_error(403)
         try:
             options = dict(parse_qsl(url.query))
             suffix = options.get("ext", "")
             size = int(self.headers.get("Content-Length", "0"))
+            if url.path == "/hwpx" and 0 < size <= 4 * 1024**2:
+                return self.reply(edited_score(self.rfile.read(size)), mime="application/hwp+zip")
             if suffix not in EXTENSIONS or not 0 < size <= 32 * 1024**2:
                 raise ValueError("지원하는 형식의 32MB 이하 파일을 선택하세요.")
             with tempfile.TemporaryDirectory() as folder:
