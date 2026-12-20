@@ -115,7 +115,7 @@ function update(value) {
   document.querySelectorAll('[data-note]').forEach(el => {
     const text = yul(Number(el.dataset.note));
     el.textContent = text;
-    el.style.fontSize = text.length > 1 ? (!el.matches(':only-child') ? '6pt' : '10pt') : '';
+    el.style.fontSize = Array.from(text).length > 1 ? (!el.matches(':only-child') ? '6pt' : '10pt') : '';
   });
 }
 

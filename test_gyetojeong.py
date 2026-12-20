@@ -14,7 +14,14 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(yul(70, "산조", 3), "林")
         self.assertEqual(yul(67, "정악"), "姑")
         self.assertEqual(yul(79, "정악"), "㴌")
-        self.assertEqual(yul(63, "정악", -1), "應↓")
+        self.assertEqual(yul(63, "정악", -1), "㒣")
+
+    def test_registers(self):
+        names = "㑣侇㑲㒇㒣黃大太夾姑仲㽔林夷南無應潢汏汰浹㴌㳞㶋淋洟湳潕㶐㶂𣴘㳲㴺"
+        for instrument, low in [("정악", 58), ("산조", 61)]:
+            self.assertEqual("".join(yul(low+i, instrument) for i in range(33)), names)
+            self.assertEqual(yul(low-1, instrument), "㽔↓")
+            self.assertEqual(yul(low+33, instrument), "㴌↑")
 
     def test_key(self):
         self.assertEqual(parse_event({"gyenames": "파"}, 1).pitch, 66)

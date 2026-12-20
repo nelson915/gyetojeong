@@ -11,7 +11,7 @@ from openpyxl import load_workbook
 
 # MIDI C4 = 60. 각 악기의 기본 황종에서 완전5도 위가 임종이다.
 BASE = {"정악": 63, "산조": 66}
-NAMES = ("黃大太夾姑仲蕤林夷南無應", "潢汏汰浹㴌㳞㶋淋洟湳潕㶐")
+NAMES = "㑣侇㑲㒇㒣黃大太夾姑仲㽔林夷南無應潢汏汰浹㴌㳞㶋淋洟湳潕㶐㶂𣴘㳲㴺"
 STEPS = dict(zip("도레미파솔라시", (0, 2, 4, 5, 7, 9, 11)))
 SHARPS = "파도솔레라미시"
 SIGNS = {"#": 1, "♯": 1, "1": 1, "b": -1, "♭": -1, "-1": -1,
@@ -29,12 +29,15 @@ class Event:
 def yul(pitch, instrument, shift=0):
     if pitch is None:
         return "△"
-    octave, index = divmod(pitch + shift - BASE[instrument], 12)
-    if octave in (0, 1):
-        return NAMES[octave][index]
-    delta = octave if octave < 0 else octave - 1
-    return NAMES[int(octave > 0)][index] + ("↓" if delta < 0 else "↑") + (
-        str(abs(delta)) if abs(delta) > 1 else "")
+    index = pitch + shift - BASE[instrument] + 5
+    if 0 <= index < len(NAMES):
+        return NAMES[index]
+    # Outside the supplied table, annotate the nearest matching register.
+    if index < 0:
+        distance = (-index + 11) // 12
+        return NAMES[index % 12] + "↓" + (str(distance) if distance > 1 else "")
+    distance = (index - len(NAMES)) // 12 + 1
+    return NAMES[index - 12 * distance] + "↑" + (str(distance) if distance > 1 else "")
 
 
 def parse_event(row, key):
