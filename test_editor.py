@@ -80,3 +80,32 @@ class EditorTests(unittest.TestCase):
             second.click("#cancel")
             second.pdf(path=str(Path(temp)/"print.pdf"), prefer_css_page_size=True)
             browser.close()
+
+    def test_review_and_listen(self):
+        with sync_playwright() as driver:
+            chrome = shutil.which("chromium") or driver.chromium.executable_path
+            if not Path(chrome).exists():
+                self.skipTest("Chromium이 필요합니다.")
+            browser = driver.chromium.launch(executable_path=chrome)
+            page = browser.new_page()
+            page.set_default_timeout(4000)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            notes = [Event(65,4), Event(80,4), Event(66,4), Event(68,4,review="붙임줄 확인")]
+            page.set_content(render(notes, "검토", "정악", 0))
+            self.assertEqual(page.locator("[data-check]").count(), 2)
+            page.click("#reviewNext")
+            self.assertIn("옥타브", page.inner_text("#reason"))
+            page.select_option("#pitch", "68")
+            page.click("#listen")
+            page.wait_for_function("document.querySelector('#listen').textContent === '정지'")
+            page.click("#listen")
+            page.click("#edit button[type=submit]")
+            self.assertEqual(page.locator("[data-check]").count(), 1)
+            page.click("#reviewNext")
+            self.assertIn("붙임줄", page.inner_text("#reason"))
+            page.click("#cancel")
+            page.click("#undo")
+            self.assertEqual(page.locator("[data-check]").count(), 2)
+            self.assertEqual(errors, [])
+            browser.close()

@@ -28,7 +28,7 @@ button:disabled{opacity:.6}
 <main>
 <header><strong>계투정</strong><button id="demo">두 손 피아노 예제 열기</button></header>
 <h1>대금 정간보 만들기</h1>
-<p>MusicXML·엑셀은 3/4, 4/4, 6/8, 9/8, 12/8을 지원합니다. 변환한 뒤에도 율명과 키를 바꿀 수 있습니다.</p>
+<p>MusicXML·엑셀은 2/4, 3/4, 4/4, 6/8, 9/8, 12/8을 지원합니다. 변환한 뒤에도 율명과 키를 바꿀 수 있습니다.</p>
 <p>한글에서 희귀 율명을 표시하려면 <a href="/yul.otf" download>율명 글꼴</a>을 설치하세요.</p>
 <form>
 <label class="wide">악보 파일 · 최대 32MB
@@ -43,7 +43,8 @@ button:disabled{opacity:.6}
 </select></label>
 <small class="wide" id="help"></small>
 <label id="part">파트 ID<input name="part" placeholder="첫 파트 (예: P1)"></label>
-<label id="voice">성부 번호<input name="voice" placeholder="자동 · 가장 높은 음"></label>
+<label id="voice">성부 선택<input name="voice" list="voices" placeholder="자동 · 번호 직접 입력 가능">
+<datalist id="voices"><option value="auto">주선율 자동</option><option value="highest">항상 최고음</option></datalist></label>
 <label>대금 종류<select name="instrument"><option value="정악">정악대금 · 임종 B♭</option><option value="산조">산조대금 · 임종 C♯</option></select></label>
 <label>이조 (반음)<input type="number" name="shift" value="0" min="-24" max="24" required></label>
 <button class="wide" type="submit">정간보 열기 →</button>

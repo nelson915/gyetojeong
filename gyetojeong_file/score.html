@@ -67,9 +67,16 @@ dialog p {color:#476560; font-size:13px}
 .beat span[data-mark]::after {content:attr(data-mark);font:6pt/1 sans-serif;writing-mode:vertical-rl;color:#974320}
 .beat[data-lines="3"] span {font-size:10pt}
 .beat[data-lines="3"] i {font-size:6pt}
+.beat[data-lines="4"] span,.beat[data-lines="4"] i {font-size:7pt}
+.beat[data-lines="12"] span,.beat[data-lines="12"] i {font-size:3pt}
 .beat[data-lines="6"] span,.beat[data-lines="6"] i {font-size:5pt}
 .beat[data-lines="6"] span[data-mark]::after {font-size:4pt}
+#reviewNext {background:#fce2de;color:#822c22}
+#reason {background:#fff0eb;border-left:3px solid #bc4c33;padding:10px}
+#listen {background:#e8f1ee;margin-left:12px}
 @media screen {
+ [data-check] {box-shadow:inset 0 -3px #c23d32}
+
  #analysis[open] ~ main [data-review] {background:#ffedcd; border-radius:4px}
  [data-index] {cursor:pointer}
  [data-index]:is(:hover,:focus) {background:#ffe0a2; border-radius:4px; outline:3px solid #ffe0a2}
@@ -85,14 +92,15 @@ dialog p {color:#476560; font-size:13px}
 <button data-step="-12">−12</button><button data-step="-1">−1</button>
 <output></output><button data-step="1">+1</button><button data-step="12">+12</button>
 <button id="reset">원키</button><button id="undo" disabled>되돌리기</button>
-<button id="save">편집본 저장</button><button id="hwpx" hidden>한글 저장</button><button id="print">PDF 저장 · 인쇄</button></nav>
+<button id="reviewNext" hidden></button><button id="save">편집본 저장</button><button id="hwpx" hidden>한글 저장</button><button id="print">PDF 저장 · 인쇄</button></nav>
 <details id="analysis"><summary>6공 운지 · 키 추천</summary><div id="recommendations"></div></details>
 <div id="hint" role="status">율명이나 쉼표를 눌러 편집하세요.</div>
 <main>@PAGES@</main>
 <dialog id="editor" aria-labelledby="heading">
 <form id="edit">
 <h2 id="heading">음표 편집</h2>
-<p id="location"></p><p id="fingers"></p>
+<p id="location"></p>
+<p id="reason" hidden></p><p id="fingers"></p>
 <div id="original" hidden><img alt="원본 오선보"><div></div></div>
 <div class="fields">
 <label>율명 · 실음<select id="pitch"></select></label>
@@ -100,6 +108,8 @@ dialog p {color:#476560; font-size:13px}
 <label>가사<input id="lyric" maxlength="16" autocomplete="off"></label>
 </div>
 <label>시김새·표현 <select id="ornament"></select></label>
+<button type="button" id="listen">앞뒤 5음 듣기</button>
+<span id="audioStatus" role="status"></span>
 <p>길이는 0.25, 1/3, 1/6처럼 입력하세요. 길이를 바꾸면 뒤의 음이 함께 이동합니다. 반복된 음은 선택한 위치만 바뀝니다.</p>
 <div class="actions"><button type="button" id="cancel">취소</button><button type="submit">적용</button></div>
 </form>
@@ -111,6 +121,29 @@ const tables = @TABLES@;
 const $ = selector => document.querySelector(selector);
 const state = JSON.parse($('#state').textContent);
 const {events, source} = state;
+let questions = [];
+let lastReviewed = -1;
+
+function reviewReason(event, index) {
+  if (event.checked) return '';
+  if (event.review) return event.review;
+  const left = events[index-1]?.pitch;
+  const right = events[index+1]?.pitch;
+  if (event.pitch !== null && left != null && right != null &&
+      Math.abs(left-right) <= 3 && Math.abs(left-event.pitch) >= 12 &&
+      Math.abs(right-event.pitch) >= 12) {
+    return '앞뒤 음과 한 옥타브 이상 차이 납니다. 옥타브를 확인하세요.';
+  }
+  return '';
+}
+
+$('#reviewNext').onclick = () => {
+  const index = questions.find(i => i > lastReviewed) ?? questions[0];
+  if (index === undefined) return;
+  main.querySelector('span[data-index="'+index+'"]').scrollIntoView({block:'center'});
+  editNote(index);
+};
+
 const flute = $('#flute');
 flute.value = state.instrument;
 let shift = state.shift;
@@ -126,9 +159,9 @@ ornament.replaceChildren(new Option('없음',''), ...state.ornaments.map(name =>
 beats.oninput = () => beats.setCustomValidity('');
 
 function beatText(units) {
-  if (units % 3 === 0) return String(units/12);
-  const divisor = [6,4,3,2,1].find(n => units%n === 0);
-  return (units/divisor)+'/'+(12/divisor);
+  if (units % 3 === 0) return String(units/24);
+  const divisor = [12,8,6,4,3,2,1].find(n => units%n === 0);
+  return (units/divisor)+'/'+(24/divisor);
 }
 
 @FINGERING@
@@ -165,11 +198,11 @@ function drawBeat(cell, slots, label) {
   cell.replaceChildren();
   if (label) element(cell, 'sup', label);
   const offsets = Object.keys(slots || {}).map(Number);
-  const size = [1,2,3,4,6,12].find(n => offsets.every(i => i%(12/n) === 0));
-  const step = 12/size;
+  const size = [1,2,3,4,6,8,12,24].find(n => offsets.every(i => i%(24/n) === 0));
+  const step = 24/size;
   const width = size >= 4 ? 2 : 1;
   cell.dataset.lines = size/width;
-  for (let start=0; start<12; start+=step*width) {
+  for (let start=0; start<24; start+=step*width) {
     const half = element(cell, 'div');
     const notes = element(half, 'div');
     const words = element(half, 'small');
@@ -185,6 +218,7 @@ function drawBeat(cell, slots, label) {
       else mark.dataset.note = event.pitch;
       mark.dataset.index = word.dataset.index = index;
       if (event.ornament) mark.dataset.mark = event.ornament;
+      if (reviewReason(event, index)) mark.dataset.check = '';
       mark.tabIndex = 0;
       mark.setAttribute('role','button');
       word.textContent = event.lyric;
@@ -194,31 +228,40 @@ function drawBeat(cell, slots, label) {
 }
 
 function redraw() {
-  const begin = state.pickup ? state.column*12 - Math.round(state.pickup*12) : 0;
+  const begin = state.pickup ? state.column*24 - Math.round(state.pickup*24) : 0;
   let tick = begin;
   const grid = [];
   events.forEach((event, index) => {
-    const beat = Math.floor(tick/12);
-    (grid[beat] ??= [])[tick%12] = index;
-    tick += Math.round(event.ticks*3);
-    if (event.pitch !== null && tick > (beat+1)*12) grid[beat+1] = [-1];
+    const beat = Math.floor(tick/24);
+    (grid[beat] ??= [])[tick%24] = index;
+    tick += Math.round(event.ticks*6);
+    if (event.pitch !== null && tick > (beat+1)*24) grid[beat+1] = [-1];
   });
-  const pages = Math.ceil(tick/(state.column*8*12));
+  const pages = Math.ceil(tick/(state.column*8*24));
   while (main.childElementCount > pages) main.lastElementChild.remove();
   while (main.childElementCount < pages) main.append(main.firstElementChild.cloneNode(true));
   main.querySelectorAll('article').forEach((page, i) => {
     page.querySelector('aside b:last-child').textContent = (i+1)+' / '+pages;
   });
   main.querySelectorAll('.beat').forEach((cell, i) => drawBeat(cell, grid[i], state.labels[i]));
-  const delta = tick-begin-Math.round(state.total*3);
+  const delta = tick-begin-Math.round(state.total*6);
   $('#hint').textContent = delta ? '원곡보다 '+beatText(Math.abs(delta))+'박 '+(delta>0?'길어졌습니다.':'짧아졌습니다.')+
     ' 마디 경계를 확인하세요.' : '율명이나 쉼표를 눌러 편집하세요.';
+  questions = [];
+  events.forEach((event, i) => { if (reviewReason(event, i)) questions.push(i); });
+  $('#reviewNext').hidden = !questions.length;
+  $('#reviewNext').textContent = '인식 확인 '+questions.length+'개 ›';
   $('#undo').disabled = !historyStack.length;
   update(shift);
 }
 
 function editNote(index) {
   selected = index;
+  const reason = reviewReason(events[index], index);
+  if (reason) lastReviewed = index;
+  $('#reason').hidden = !reason;
+  $('#reason').textContent = reason+' 적용하면 확인을 마칩니다.';
+  $('#audioStatus').textContent = '';
   const event = events[index];
   let where = event.measure ? '원본 '+event.measure+'마디' : (index+1)+'번째 음';
   if (source) {
@@ -238,7 +281,7 @@ function editNote(index) {
   }
   pitch.value = event.pitch ?? '';
   beats.setCustomValidity('');
-  beats.value = beatText(Math.round(event.ticks*3));
+  beats.value = beatText(Math.round(event.ticks*6));
   ornament.value = event.ornament || '';
   ornament.disabled = pitch.value === '';
   lyric.value = event.lyric;
@@ -258,22 +301,67 @@ main.onkeydown = e => {
   }
 };
 pitch.onchange = () => { showFingering(); ornament.disabled = lyric.disabled = pitch.value === ''; };
+let audio;
+let playing = [];
+function stopPreview() {
+  for (const tone of playing) tone.stop();
+  playing = [];
+  $('#listen').textContent = '앞뒤 5음 듣기';
+}
+editor.addEventListener('close', stopPreview);
+$('#listen').onclick = async () => {
+  if (playing.length) return stopPreview();
+  try {
+    audio ??= new AudioContext();
+    await audio.resume();
+    if (!editor.open) return;
+    const next = [];
+    let time = audio.currentTime + .04;
+    for (let i=Math.max(0,selected-2); i<=Math.min(events.length-1,selected+2); i++) {
+      const midi = i === selected ? (pitch.value === '' ? null : Number(pitch.value)) : events[i].pitch;
+      const duration = Math.min(1.5, events[i].ticks * .15);
+      if (midi !== null) {
+        const tone = audio.createOscillator();
+        const volume = audio.createGain();
+        tone.frequency.value = 440 * 2**((midi+shift-69)/12);
+        volume.gain.setValueAtTime(0,time);
+        volume.gain.linearRampToValueAtTime(i===selected ? .2 : .1,time+.012);
+        volume.gain.linearRampToValueAtTime(0,time+duration*.96);
+        tone.connect(volume).connect(audio.destination);
+        tone.start(time);
+        tone.stop(time+duration);
+        next.push(tone);
+      }
+      time += duration;
+    }
+    if (!next.length) {
+      $('#audioStatus').textContent = '모두 쉼표입니다.';
+      return;
+    }
+    playing = next;
+    $('#listen').textContent = '정지';
+    next[next.length-1].onended = () => { if (playing===next) stopPreview(); };
+  } catch {
+    stopPreview();
+    $('#audioStatus').textContent = '브라우저의 오디오 설정을 확인하세요.';
+  }
+};
 $('#cancel').onclick = () => editor.close();
 $('#edit').onsubmit = e => {
   e.preventDefault();
   const event = events[selected];
   const parts = beats.value.trim().split('/');
-  const exact = 12*Number(parts[0])/Number(parts[1] ?? 1);
+  const exact = 24*Number(parts[0])/Number(parts[1] ?? 1);
   const units = Math.round(exact);
   if (parts.length>2 || !Number.isFinite(exact) || Math.abs(exact-units)>1e-6 ||
-      units<2 || units>1536 || (units%2 && units%3)) {
-    beats.setCustomValidity('1/4박 또는 1/6박 단위로 최대 128박까지 입력하세요.');
+      units<3 || units>3072 || (units%4 && units%3)) {
+    beats.setCustomValidity('1/8박 또는 1/6박 단위로 최대 128박까지 입력하세요.');
     beats.reportValidity();
     return;
   }
   historyStack.push([selected, event]);
-  events[selected] = {...event, pitch:pitch.value === '' ? null : Number(pitch.value),
-    ticks:units/3, ornament:ornament.disabled ? "" : ornament.value, lyric:lyric.disabled ? '' : lyric.value};
+  events[selected] = {...event, checked:true, pitch:pitch.value === '' ? null : Number(pitch.value),
+    ticks:units/6, ornament:ornament.disabled ? "" : ornament.value, lyric:lyric.disabled ? '' : lyric.value};
   editor.close();
   redraw();
 };

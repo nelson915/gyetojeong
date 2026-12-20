@@ -12,7 +12,7 @@ WAVE = Path(__file__).parent / "examples" / "물결.musicxml"
 
 class MeterTests(unittest.TestCase):
     def test_meter_lengths(self):
-        for meter, length, beats in [("3/4", 12, 3), ("4/4", 16, 4), ("6/8", 12, 2),
+        for meter, length, beats in [("2/4", 8, 2), ("3/4", 12, 3), ("4/4", 16, 4), ("6/8", 12, 2),
                                      ("9/8", 18, 3), ("12/8", 24, 4)]:
             top, bottom = meter.split("/")
             root = xml(f"""<score-partwise><part><measure>
@@ -34,9 +34,9 @@ class MeterTests(unittest.TestCase):
         self.assertEqual(pickup, 1/3)
         note = Event(70, rows[0][2]*4)
         beats, _, _ = timeline([note]*10, pickup, "3/4")
-        self.assertEqual(beats[14], {8:note})
+        self.assertEqual(beats[14], {16:note})
         self.assertEqual(len(beats), 18)
-        self.assertEqual(groups(beats[15]), [[0], [4], [8]])
+        self.assertEqual(groups(beats[15]), [[0], [8], [16]])
 
     def test_compound_score_round_trip(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -47,7 +47,7 @@ class MeterTests(unittest.TestCase):
             beats, labels, column = timeline(events, pickup, meter)
             self.assertEqual((meter, len(beats), column), ("9/8", 24, 15))
             self.assertEqual(labels[15], "6")
-            self.assertEqual(groups(beats[3]), [[0,2], [4,6], [8,10]])
+            self.assertEqual(groups(beats[3]), [[0,4], [8,12], [16,20]])
             self.assertEqual(beats[7], {0:"－"})
             self.assertIsNone(beats[8][0].pitch)
             with ZipFile(path.with_suffix(".xml_정간보.hwpx")) as archive:

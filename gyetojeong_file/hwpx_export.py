@@ -71,7 +71,7 @@ def fill_table(table, slots, title, para, chars, page, column):
         cell.find(HP + "cellSz").attrib.update(dict(width=str(sum(WIDTHS[c:c+across])),
                                                    height=str(height)))
         p = cell.find(".//" + HP + "p")
-        p.set("id", str(100000 + page*1000 + r*19 + c))
+        p.set("id", str(100000 + page*10000 + r*19 + c))
         p.set("paraPrIDRef", para)
         p.find(HP + "run").set("charPrIDRef", chars[kind])
         p.find(".//" + HP + "t").text = text
@@ -97,7 +97,7 @@ def fill_table(table, slots, title, para, chars, page, column):
                 kind = "note" if len(notes) == 1 else "pair"
                 if len(lines) >= 3 or len(notes)>2:
                     kind = "small"
-                if len(lines) == 6:
+                if len(lines) >= 4:
                     kind = "tiny"
                 p = put(r, 1+2*i, notes, kind, down=down, height=height)
                 if any(mark for _, _, mark in line):

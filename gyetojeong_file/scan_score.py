@@ -101,7 +101,7 @@ def pitch_key(n):
 def prepare_xml(mxl, tiff):
     root = document(mxl)
     groups = normalize(root)
-    source = dict(images={}, points=[])
+    source = dict(images={}, points=[], reviews={})
     corrections = []
     for row, measures in zip(strips(tiff), groups, strict=True):
         key, strip, y, gap = row
@@ -123,6 +123,7 @@ def prepare_xml(mxl, tiff):
                             target.insert(list(target).index(target.find("duration"))+1,
                                           ET.Element("tie", type=mode))
                         corrections.append(m.get("number"))
+                        source["reviews"][len(source["points"])-1] = "이미지 곡선을 근거로 붙임줄을 보완했습니다."
                 if n.find("tie[@type='stop']") is None and n.find("notations/tied[@type='stop']") is None:
                     source["points"].append([key, round(100*x/strip.shape[1], 3)])
                 previous = n, x

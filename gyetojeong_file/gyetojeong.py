@@ -19,18 +19,18 @@ SIGNS = {"#": 1, "♯": 1, "1": 1, "b": -1, "♭": -1, "-1": -1,
          "♮": 0, "n": 0, "제자리": 0}
 
 
-METERS = {"4/4": 4, "3/4": 3, "6/8": 2, "9/8": 3, "12/8": 4}
+METERS = {"2/4": 2, "4/4": 4, "3/4": 3, "6/8": 2, "9/8": 3, "12/8": 4}
 ORNAMENTS = ("농음", "추성", "퇴성", "숨표", "끊기", "트릴")
 
 
 def beat_units(value):
-    """Resolve Excel fractions and decimal approximations on a 12-unit beat."""
+    """Resolve Excel fractions and decimal approximations on a 24-unit beat."""
     try:
-        units = Fraction(str(value)) * 12
+        units = Fraction(str(value)) * 24
     except (ValueError, ZeroDivisionError) as exc:
         raise ValueError("박 길이는 숫자 또는 분수로 입력하세요.") from exc
     if abs(units - round(units)) > Fraction(1, 1000000):
-        raise ValueError("박 길이는 1/4박 또는 1/6박 단위로 입력하세요.")
+        raise ValueError("박 길이는 1/8박 또는 1/6박 단위로 입력하세요.")
     return round(units)
 
 
@@ -41,6 +41,8 @@ class Event:
     lyric: str = ""
     measure: str = ""
     ornament: str = ""
+    review: str = ""
+    checked: bool = False
 
 
 def yul(pitch, instrument, shift=0):
@@ -60,14 +62,15 @@ def yul(pitch, instrument, shift=0):
 def parse_event(row, key):
     name = row["gyenames"]
     units = beat_units(row.get("beats") or 1)
-    if not 0 < units <= 1536 or (units % 2 and units % 3):
-        raise ValueError("1/4박 또는 1/6박 단위로 최대 128박까지 입력하세요.")
-    ticks = units / 3
+    if not 0 < units <= 3072 or (units % 4 and units % 3):
+        raise ValueError("1/8박 또는 1/6박 단위로 최대 128박까지 입력하세요.")
+    ticks = units / 6
     ornament = row.get("ornament", "")
     if ornament and ornament not in ORNAMENTS:
         raise ValueError("시김새와 표현 기호를 확인하세요.")
+    review = row.get("review", "")
     if name in ("쉼", "쉼표", "△", "R"):
-        return Event(None, ticks, measure=row.get("measure", ""))
+        return Event(None, ticks, measure=row.get("measure", ""), review=review)
     if name not in STEPS:
         raise ValueError(f"계이름 '{name}'을 확인하세요.")
     octave = int(row.get("octave") or 1)
@@ -81,7 +84,7 @@ def parse_event(row, key):
     pitch = 60 + (octave - 1) * 12 + STEPS[name] + change
     if not 0 <= pitch <= 127:
         raise ValueError("옥타브 범위를 확인하세요.")
-    return Event(pitch, ticks, row.get("lyrics", ""), row.get("measure", ""), ornament)
+    return Event(pitch, ticks, row.get("lyrics", ""), row.get("measure", ""), ornament, review)
 
 
 def read_score(path, key, *, include_settings=False):
@@ -121,19 +124,19 @@ def timeline(events, pickup, meter):
         raise ValueError("지원 박자 " + ", ".join(METERS))
     column = 15 if METERS[meter] == 3 else 16
     lead = beat_units(pickup)
-    if not 0 <= lead < METERS[meter]*12:
+    if not 0 <= lead < METERS[meter]*24:
         raise ValueError("못갖춘마디 길이를 확인하세요.")
-    time = column*12 - lead if lead else 0
+    time = column*24 - lead if lead else 0
     beats, labels = [], {}
     for event in events:
-        end = time + round(event.ticks*3)
-        while len(beats)*12 < end:
+        end = time + round(event.ticks*6)
+        while len(beats)*24 < end:
             beats.append({})
-        index, offset = divmod(time, 12)
+        index, offset = divmod(time, 24)
         beats[index][offset] = event
         if event.measure and (not lead or index >= column):
             labels.setdefault(index - index % METERS[meter], event.measure)
-        if event.pitch is not None and end > (index+1)*12:
+        if event.pitch is not None and end > (index+1)*24:
             beats[index+1][0] = "－"
         time = end
     return beats, labels, column
@@ -141,16 +144,16 @@ def timeline(events, pickup, meter):
 
 def layout(events, pickup=0, meter="4/4"):
     beats, _, _ = timeline(events, pickup, meter)
-    return [{k/3: v for k, v in b.items()} for b in beats]
+    return [{k/6: v for k, v in b.items()} for b in beats]
 
 
 def groups(beat):
     """One line per half or third, with paired notes read left to right."""
-    size = next(n for n in (1, 2, 3, 4, 6, 12) if all(i % (12//n) == 0 for i in beat))
-    step = 12//size
+    size = next(n for n in (1, 2, 3, 4, 6, 8, 12, 24) if all(i % (24//n) == 0 for i in beat))
+    step = 24//size
     width = 2 if size >= 4 else 1
     result = []
-    for start in range(0, 12, step*width):
+    for start in range(0, 24, step*width):
         offsets = [start]
         if width == 2 and start+step in beat:
             offsets.append(start+step)
@@ -205,7 +208,7 @@ def render(events, title, instrument, shift, pickup=0, source=None, meter="4/4")
     template = template.replace("@FONT@", font).replace("@LICENSE@", license_text)
     template = template.replace("@COLUMN@", str(column)).replace("@BAR@", str(METERS[meter]))
     state = dict(meter=meter, column=column, ornaments=ORNAMENTS, lowest={name: base-5 for name, base in BASE.items()},
-                 events=[asdict(e) for e in events], labels=labels, pickup=beat_units(pickup)/12,
+                 events=[asdict(e) for e in events], labels=labels, pickup=beat_units(pickup)/24,
                  instrument=instrument, shift=shift, source=source,
                  total=sum(e.ticks for e in events))
     # 악보의 가사나 제목이 script 요소를 닫지 못하도록 한다.

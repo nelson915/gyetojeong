@@ -53,8 +53,8 @@ def edited_score(data):
         event = Event(**row)
         if type(event.ticks) not in (int, float) or not 0 < event.ticks <= 512:
             raise ValueError("음표 길이를 확인하세요.")
-        units = round(event.ticks*3)
-        if not units or abs(event.ticks*3-units)>1e-6 or (units%2 and units%3):
+        units = round(event.ticks*6)
+        if not units or abs(event.ticks*6-units)>1e-6 or (units%4 and units%3):
             raise ValueError("음표 길이를 확인하세요.")
         if event.pitch is not None and (type(event.pitch) is not int or not 0 <= event.pitch <= 127):
             raise ValueError("음높이를 확인하세요.")

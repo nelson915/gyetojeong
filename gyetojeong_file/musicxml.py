@@ -1,5 +1,6 @@
 """단선율 MusicXML과 압축 MusicXML에서 연주 순서대로 정간보를 만든다."""
 import argparse
+from collections import Counter, defaultdict
 from itertools import groupby
 from fractions import Fraction
 from pathlib import Path
@@ -78,13 +79,38 @@ def score_meter(part):
     return time.findtext("beats", "") + "/" + time.findtext("beat-type", "")
 
 
+def select_melody(candidates, mode):
+    """Prefer a sung line or a moving line under a repeated upper pedal."""
+    pitches = defaultdict(list)
+    lyrics = set()
+    for midi, _, note, part in candidates:
+        pitches[part].append(midi)
+        if note[2]:
+            lyrics.add(part)
+
+    if mode and mode != "auto":
+        return None
+    if len(lyrics) == 1:
+        return next(iter(lyrics))
+    moving = [part for part, notes in pitches.items() if len(set(notes)) >= 3]
+    if len(moving) == 1 and len(pitches) > 1 and all(
+            len(set(notes)) == 1 for part, notes in pitches.items() if part != moving[0]):
+        return moving[0]
+    return None
+
+
 def piano_line(measure, divisions, staff, voice, scale, capacity):
-    """Build a beat timeline, retaining the highest sounding note."""
+    """Choose a line, then preserve its onsets across overlapping voices."""
     cursor = end = 0
     onset = None
-    slots = [None] * capacity
+    candidates = []
+    grace_positions = set()
     for item in measure:
         if item.tag not in ("note", "backup", "forward"):
+            continue
+        if item.find("grace") is not None:
+            if item.findtext("staff", "1") == str(staff):
+                grace_positions.add(cursor)
             continue
         length = Fraction(item.findtext("duration", "0")) * scale / divisions
         if length <= 0 or length.denominator != 1:
@@ -101,39 +127,61 @@ def piano_line(measure, divisions, staff, voice, scale, capacity):
                 raise ValueError("화음 위치나 마디 길이를 확인하세요.")
             end = max(end, onset + ticks)
             if (item.findtext("staff", "1") == str(staff)
-                    and (not voice or item.findtext("voice", "1") == voice)
+                    and (voice in (None, "", "auto", "highest") or item.findtext("voice", "1") == voice)
                     and item.find("rest") is None):
                 note = musical_note(item, divisions, scale, chord=True)
                 name, octave, sign = note[0]
                 midi = parse_event(dict(gyenames=name, octave=str(octave), accidental=sign), 0).pitch
-                event = (midi, onset, note)
-                for pos in range(onset, onset + ticks):
-                    if slots[pos] is None or midi > slots[pos][0]:
-                        slots[pos] = event
+                candidates.append((midi, onset, note, item.findtext("voice", "1")))
         if not 0 <= cursor <= capacity:
             raise ValueError("성부의 박자 위치를 확인하세요.")
         end = max(end, cursor)
 
+    preferred = select_melody(candidates, voice)
+    slots = [None] * end
+    alternatives = [set() for _ in range(end)]
+    for event in candidates:
+        midi, onset, note, part = event
+        for pos in range(onset, onset + note[1]):
+            alternatives[pos].add(midi)
+            if preferred is not None and part != preferred:
+                continue
+            current = slots[pos]
+            if current is None or midi > current[0]:
+                slots[pos] = event
+
     result = []
     pos = 0
-    for event, group in groupby(slots[:end]):
+    for event, group in groupby(slots):
         duration = len(list(group))
+        others = set().union(*alternatives[pos:pos+duration])
         if event is None:
-            result.append((("쉼", None, ""), duration, "", set(), ""))
+            reason = "선택 성부의 쉼 구간에 다른 성부가 있습니다." if others else ""
+            result.append((("쉼", None, ""), duration, "", set(), "", reason))
         else:
-            _, onset, (pitch, length, lyric, ties, ornament) = event
+            midi, onset, (pitch, length, lyric, ties, ornament), part = event
+            reason = ""
+            if others and max(others) > midi:
+                high = max(others)
+                name = ("C","C♯","D","E♭","E","F","F♯","G","A♭","A","B♭","B")[high % 12]
+                reason = f"{part}성부를 선택했습니다. 원곡의 {name}{high//12-1} 음과 겹칩니다."
+            elif pos != onset or pos + duration != onset + length:
+                reason = "다른 음과 겹쳐 지속음이 나뉘었습니다."
             # A higher voice can hide either end of a sustained note.
             if pos != onset:
                 lyric = ornament = ""
                 ties = ties - {"stop"}
             if pos + duration != onset + length:
                 ties = ties - {"start"}
-            result.append((pitch, duration, lyric, ties, ornament))
+            result.append((pitch, duration, lyric, ties, ornament, reason))
+        if any(pos <= tick < pos+duration for tick in grace_positions):
+            *values, reason = result[-1]
+            result[-1] = (*values, (reason + " 꾸밈음을 생략했습니다.").strip())
         pos += duration
     return result
 
 
-def parse_part(root, part_id=None, staff=None, voice=None):
+def parse_part(root, part_id=None, staff=None, voice=None, *, reviews=None):
     if root.tag != "score-partwise":
         raise ValueError("score-partwise MusicXML만 지원합니다.")
     part = next((p for p in root.findall("part") if not part_id or p.get("id") == part_id), None)
@@ -144,8 +192,8 @@ def parse_part(root, part_id=None, staff=None, voice=None):
     meter = score_meter(part)
     if meter not in METERS:
         raise ValueError("지원 박자 " + ", ".join(METERS))
-    capacity = METERS[meter]*12
-    scale = 8 if meter.endswith("/8") else 12
+    capacity = METERS[meter]*24
+    scale = 16 if meter.endswith("/8") else 24
     bars, divisions, pickup = [], None, 0
     measures = part.findall("measure")
     for i, m in enumerate(measures):
@@ -166,7 +214,7 @@ def parse_part(root, part_id=None, staff=None, voice=None):
             elif element.tag == "note":
                 if not divisions or divisions < 0:
                     raise ValueError(f"{number}마디 — divisions가 필요합니다.")
-                bar["notes"].append(musical_note(element, divisions, scale))
+                bar["notes"].append((*musical_note(element, divisions, scale), ""))
             elif element.tag == "barline":
                 repeat = element.find("repeat")
                 if repeat is not None:
@@ -189,14 +237,14 @@ def parse_part(root, part_id=None, staff=None, voice=None):
         if i == 0 and 0 < total < capacity:
             pickup = total
         elif total != capacity and not (i == len(measures)-1 and total == capacity-pickup):
-            raise ValueError(f"{number}마디 — 합계 {total/12:g}박을 확인하세요.")
+            raise ValueError(f"{number}마디 — 합계 {total/24:g}박을 확인하세요.")
         bars.append(bar)
 
     if staff and not any(n[0][0] != "쉼" for bar in bars for n in bar["notes"]):
         raise ValueError("선택한 오선과 성부에 음표가 없습니다.")
     rows, pending = [], None
     for index in play_order(bars):
-        for pitch, ticks, lyric, ties, ornament in bars[index]["notes"]:
+        for pitch, ticks, lyric, ties, ornament, reason in bars[index]["notes"]:
             # An omitted chord tone may carry the other end of a tie.
             if staff and ("stop" not in ties or pending != pitch):
                 pending = None
@@ -210,27 +258,33 @@ def parse_part(root, part_id=None, staff=None, voice=None):
                 if ornament:
                     row.append(ornament)
                 rows.append(row)
+            if reviews is not None and reason:
+                reviews[len(rows)-1] = reason
             pending = pitch if "start" in ties else None
     if (pending and not staff) or not rows:
         raise ValueError("음표 또는 마지막 붙임줄을 확인하세요.")
     for row in rows:
-        row[2] /= 12
-    return rows, pickup/12
+        row[2] /= 24
+    return rows, pickup/24
 
 
 def generate(path, part=None, instrument="정악", shift=0, title=None, pdf=True, source=None,
              staff=None, voice=None):
     root = document(path)
-    rows, pickup = parse_part(root, part, staff, voice)
+    reviews = {}
+    rows, pickup = parse_part(root, part, staff, voice, reviews=reviews)
+    if source:
+        reviews.update(source.get("reviews", {}))
     if source and len(source["points"]) != len(rows):
         raise ValueError("음표와 원본 위치 수가 다릅니다. MusicXML을 확인하세요.")
     selected = next(p for p in root.findall("part") if not part or p.get("id") == part)
     meter = score_meter(selected)
     book = Workbook()
     sheet = book.active
-    sheet.append(["gyenames", "octave", "beats", "lyrics", "accidental", "measure", "ornament", "meter", "pickup"])
-    for row in rows:
-        sheet.append(row[:6] + [row[6] if len(row)>6 else None, meter, pickup if sheet.max_row == 1 else None])
+    sheet.append(["gyenames", "octave", "beats", "lyrics", "accidental", "measure", "ornament", "meter", "pickup", "review"])
+    for index, row in enumerate(rows):
+        sheet.append(row[:6] + [row[6] if len(row)>6 else None, meter,
+                                pickup if index == 0 else None, reviews.get(index)])
         for col in (4, 6):
             sheet.cell(sheet.max_row, col).data_type = "s"
     sheet.freeze_panes = "A2"
@@ -248,7 +302,7 @@ def main():
     parser.add_argument("file", type=Path)
     parser.add_argument("--part", help="파트 ID (기본은 첫 번째 파트)")
     parser.add_argument("--staff", type=int, choices=(1, 2), help="피아노 오선 번호")
-    parser.add_argument("--voice", help="선택한 오선의 성부 번호")
+    parser.add_argument("--voice", help="auto(기본), highest(최고음) 또는 성부 번호")
     parser.add_argument("--instrument", choices=BASE, default="정악")
     parser.add_argument("--shift", type=int, default=0)
     parser.add_argument("--title")
