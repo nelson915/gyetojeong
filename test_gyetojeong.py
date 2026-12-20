@@ -1,0 +1,52 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from openpyxl import Workbook, load_workbook
+
+from gyetojeong_file.gyetojeong import Event, convert, layout, parse_event, render, yul
+
+
+class ScoreTests(unittest.TestCase):
+    def test_instruments(self):
+        self.assertEqual(yul(70, "정악"), "林")
+        self.assertEqual(yul(73, "산조"), "林")
+        self.assertEqual(yul(70, "산조", 3), "林")
+        self.assertEqual(yul(67, "정악"), "姑")
+        self.assertEqual(yul(79, "정악"), "㴌")
+        self.assertEqual(yul(63, "정악", -1), "應↓")
+
+    def test_key(self):
+        self.assertEqual(parse_event({"gyenames": "파"}, 1).pitch, 66)
+        self.assertEqual(parse_event({"gyenames": "시"}, -1).pitch, 70)
+        self.assertEqual(parse_event({"gyenames": "시", "accidental": "♮"}, -1).pitch, 71)
+        with self.assertRaises(ValueError):
+            parse_event({"gyenames": "라", "beats": ".3"}, 0)
+
+    def test_hold(self):
+        note, rest = Event(70, 12), Event(None, 4)
+        self.assertEqual(layout([note, rest]), [{0: note}, {0: "－"}, {}, {0: rest}])
+
+    def test_pickup_and_subdivision(self):
+        a, b = Event(70, 2), Event(72, 1)
+        beats = layout([a, a, b, b], .5)
+        self.assertEqual(beats[15], {2: a})
+        self.assertEqual(beats[16], {0: a, 2: b, 3: b})
+
+    def test_page_break(self):
+        html = render([Event(70, 4)] * 129, "<test>", "정악", 0)
+        self.assertEqual(html.count("<article>"), 2)
+        self.assertEqual(html.count('class="beat"'), 256)
+        self.assertIn("&lt;test&gt;", html)
+
+    def test_legacy_excel(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "song.xlsx"
+            book = Workbook()
+            book.active.append(["gyenames", "octave", "nartual"])
+            book.active.append(["시", 1, 0])
+            book.save(path)
+            convert(path, key=-1, pdf=False)
+            result = load_workbook(path.with_name("song_hanja.xlsx"))
+            self.assertEqual(result.active["D2"].value, "林")
+            self.assertTrue(path.with_name("song_정간보.html").exists())

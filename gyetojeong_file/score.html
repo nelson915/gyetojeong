@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>계투정 · 대금 정간보</title>
+<style>
+@page {size:A4; margin:0}
+* {box-sizing:border-box}
+body {margin:0; background:#e6e9e7; color:#172825; font:14px "Noto Sans CJK KR",sans-serif}
+nav {position:sticky; top:0; z-index:1; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:7px; padding:14px; background:#163b35; color:white}
+strong {font-size:19px; margin-right:18px}
+button,select {border:none; border-radius:5px; background:white; color:#163b35; padding:8px 13px; cursor:pointer; font:inherit}
+button:hover {background:#cce5dc}
+output {min-width:64px; text-align:center}
+#print {background:#f6d49b; margin-left:15px}
+article {width:210mm; height:297mm; background:white; margin:22px auto; padding:15mm 12mm; display:flex; flex-direction:row-reverse; color:#151b19; box-shadow:0 3px 16px #0002}
+section,footer,aside {border:0.28mm solid; display:grid}
+section,footer {grid-template-rows:7mm repeat(16,1fr); border-right:none}
+section {flex:1; min-width:0}
+footer {width:6mm}
+header,footer div,aside b {display:grid; place-items:center; font-size:9pt; font-weight:400}
+header,aside b {background:#f1f5f3}
+.beat,footer div,aside b {border-top:0.16mm solid}
+.beat:nth-child(4n+2),footer div:nth-child(4n+2) {border-top-width:0.42mm}
+.beat {display:flex; flex-direction:column; overflow:hidden}
+.beat div {display:flex; flex:1; align-items:center; min-height:0; min-width:0}
+.beat span {width:73%; text-align:center; font:15pt/1 "Noto Serif CJK KR","Batang",serif}
+.beat small {width:27%; text-align:center; line-height:1; font-size:8pt; overflow-wrap:anywhere}
+.beat:not(:has(.pair)) {background:linear-gradient(to right,transparent 73%,#a5ada9 73%,#a5ada9 74%,transparent 74%)}
+.pair span {font-size:11pt}
+.pair small {font-size:7pt}
+aside {width:16mm; grid-template-rows:1fr 31mm 18mm 18mm 18mm 12mm}
+h1 {margin:auto; writing-mode:vertical-rl; letter-spacing:2px; font: bold 17pt "Noto Serif CJK KR",serif; max-height:155mm; overflow-wrap:anywhere}
+aside b {white-space:pre-line; text-align:center}
+@media print {
+ nav {display:none}
+ body,article {margin:0; box-shadow:none; background:white}
+ article+article {break-before:page}
+}
+</style>
+<nav><strong>계투정</strong><select aria-label="대금 종류" id="flute"><option value="정악">정악대금</option><option value="산조">산조대금</option></select>
+<button data-step="-12">−12</button><button data-step="-1">−1</button>
+<output></output><button data-step="1">+1</button><button data-step="12">+12</button>
+<button id="reset">원키</button><button id="print">PDF 저장 · 인쇄</button></nav>
+@PAGES@
+<script>
+const tables = @TABLES@;
+const flute = document.querySelector('#flute');
+flute.value = '@FLUTE@';
+let shift = @SHIFT@;
+function update(value) {
+  shift = Math.min(24, Math.max(-24, value));
+  const name = flute.value;
+  const key = (shift > 0 ? '+' : '') + shift + ' 반음';
+  document.querySelector('output').textContent = key;
+  document.querySelectorAll('.flute').forEach(el => el.textContent =
+    name + '대금\n林 ' + (name === '정악' ? 'B♭' : 'C♯'));
+  document.querySelectorAll('.key').forEach(el => el.textContent = shift ? key : '원키');
+  document.querySelectorAll('[data-note]').forEach(el => {
+    const text = tables[name][Number(el.dataset.note) + shift + 24];
+    el.textContent = text;
+    el.style.fontSize = text.length > 1 ? (el.closest('.pair') ? '6pt' : '10pt') : '';
+  });
+}
+flute.onchange = () => update(shift);
+document.querySelectorAll('[data-step]').forEach(el =>
+  el.onclick = () => update(shift + Number(el.dataset.step)));
+document.querySelector('#reset').onclick = () => update(0);
+document.querySelector('#print').onclick = () => window.print();
+update(shift);
+document.body.classList.add('ready');
+</script>
+</html>
