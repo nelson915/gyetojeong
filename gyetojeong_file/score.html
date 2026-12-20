@@ -16,13 +16,13 @@ output {min-width:64px; text-align:center}
 #print {background:#f6d49b; margin-left:15px}
 article {width:210mm; height:297mm; background:white; margin:22px auto; padding:15mm 12mm; display:flex; flex-direction:row-reverse; color:#151b19; box-shadow:0 3px 16px #0002}
 section,footer,aside {border:0.28mm solid; display:grid}
-section,footer {grid-template-rows:7mm repeat(16,1fr); border-right:none}
+section,footer {grid-template-rows:7mm repeat(@COLUMN@,1fr); border-right:none}
 section {flex:1; min-width:0}
 footer {width:6mm}
 header,footer div,aside b {display:grid; place-items:center; font-size:9pt; font-weight:400}
 header,aside b {background:#f1f5f3}
 .beat,footer div,aside b {border-top:0.16mm solid}
-.beat:nth-child(4n+2),footer div:nth-child(4n+2) {border-top-width:0.6mm}
+.beat:nth-child(@BAR@n+2),footer div:nth-child(@BAR@n+2) {border-top-width:0.6mm}
 .beat {display:flex; flex-direction:column; position:relative}
 .beat sup {position:absolute; top:0; left:1px; color:#526c65; font:6pt/1.15 sans-serif}
 .beat div,.beat small {display:flex; align-items:center; min-width:0; min-height:0}
@@ -62,6 +62,13 @@ dialog p {color:#476560; font-size:13px}
 #analysis button:hover {background:#cce5dc}
 #analysis p,#fingers {line-height:1.65}
 #fingers {background:#edf5ef; padding:10px}
+#ornament {padding:6px; margin:10px auto}
+.beat span[data-mark] {display:flex;align-items:center;justify-content:center}
+.beat span[data-mark]::after {content:attr(data-mark);font:6pt/1 sans-serif;writing-mode:vertical-rl;color:#974320}
+.beat[data-lines="3"] span {font-size:10pt}
+.beat[data-lines="3"] i {font-size:6pt}
+.beat[data-lines="6"] span,.beat[data-lines="6"] i {font-size:5pt}
+.beat[data-lines="6"] span[data-mark]::after {font-size:4pt}
 @media screen {
  #analysis[open] ~ main [data-review] {background:#ffedcd; border-radius:4px}
  [data-index] {cursor:pointer}
@@ -89,10 +96,11 @@ dialog p {color:#476560; font-size:13px}
 <div id="original" hidden><img alt="원본 오선보"><div></div></div>
 <div class="fields">
 <label>율명 · 실음<select id="pitch"></select></label>
-<label>길이 (박)<input type="number" id="beats" min="0.25" max="128" step="0.25" required></label>
+<label>길이 (박)<input type="text" id="beats" placeholder="예: 1/3" required></label>
 <label>가사<input id="lyric" maxlength="16" autocomplete="off"></label>
 </div>
-<p>길이를 바꾸면 뒤의 음이 함께 이동합니다. 반복된 음은 선택한 위치만 바뀝니다.</p>
+<label>시김새·표현 <select id="ornament"></select></label>
+<p>길이는 0.25, 1/3, 1/6처럼 입력하세요. 길이를 바꾸면 뒤의 음이 함께 이동합니다. 반복된 음은 선택한 위치만 바뀝니다.</p>
 <div class="actions"><button type="button" id="cancel">취소</button><button type="submit">적용</button></div>
 </form>
 </dialog>
@@ -113,6 +121,15 @@ const main = $('main');
 const pitch = $('#pitch');
 const lyric = $('#lyric');
 const beats = $('#beats');
+const ornament = $('#ornament');
+ornament.replaceChildren(new Option('없음',''), ...state.ornaments.map(name => new Option(name,name)));
+beats.oninput = () => beats.setCustomValidity('');
+
+function beatText(units) {
+  if (units % 3 === 0) return String(units/12);
+  const divisor = [6,4,3,2,1].find(n => units%n === 0);
+  return (units/divisor)+'/'+(12/divisor);
+}
 
 @FINGERING@
 function yul(midi) {
@@ -147,13 +164,17 @@ function element(parent, tag, text='') {
 function drawBeat(cell, slots, label) {
   cell.replaceChildren();
   if (label) element(cell, 'sup', label);
-  const split = slots && (slots[1] !== undefined || slots[2] !== undefined || slots[3] !== undefined);
-  for (const start of split ? [0, 2] : [0]) {
+  const offsets = Object.keys(slots || {}).map(Number);
+  const size = [1,2,3,4,6,12].find(n => offsets.every(i => i%(12/n) === 0));
+  const step = 12/size;
+  const width = size >= 4 ? 2 : 1;
+  cell.dataset.lines = size/width;
+  for (let start=0; start<12; start+=step*width) {
     const half = element(cell, 'div');
     const notes = element(half, 'div');
     const words = element(half, 'small');
-    const count = slots?.[start+1] !== undefined ? 2 : 1;
-    for (let offset = start; offset < start+count; ++offset) {
+    const count = width === 2 && slots?.[start+step] !== undefined ? 2 : 1;
+    for (let offset = start; offset < start+count*step; offset+=step) {
       const index = slots?.[offset];
       const mark = element(notes, 'span');
       const word = element(words, 'i');
@@ -163,6 +184,7 @@ function drawBeat(cell, slots, label) {
       if (event.pitch === null) mark.textContent = '△';
       else mark.dataset.note = event.pitch;
       mark.dataset.index = word.dataset.index = index;
+      if (event.ornament) mark.dataset.mark = event.ornament;
       mark.tabIndex = 0;
       mark.setAttribute('role','button');
       word.textContent = event.lyric;
@@ -172,24 +194,24 @@ function drawBeat(cell, slots, label) {
 }
 
 function redraw() {
-  const begin = state.pickup ? 64 - state.pickup*4 : 0;
+  const begin = state.pickup ? state.column*12 - Math.round(state.pickup*12) : 0;
   let tick = begin;
   const grid = [];
   events.forEach((event, index) => {
-    const beat = Math.floor(tick/4);
-    (grid[beat] ??= [])[tick%4] = index;
-    tick += event.ticks;
-    if (event.pitch !== null && tick > (beat+1)*4) grid[beat+1] = [-1];
+    const beat = Math.floor(tick/12);
+    (grid[beat] ??= [])[tick%12] = index;
+    tick += Math.round(event.ticks*3);
+    if (event.pitch !== null && tick > (beat+1)*12) grid[beat+1] = [-1];
   });
-  const pages = Math.ceil(tick/512);
+  const pages = Math.ceil(tick/(state.column*8*12));
   while (main.childElementCount > pages) main.lastElementChild.remove();
   while (main.childElementCount < pages) main.append(main.firstElementChild.cloneNode(true));
   main.querySelectorAll('article').forEach((page, i) => {
     page.querySelector('aside b:last-child').textContent = (i+1)+' / '+pages;
   });
   main.querySelectorAll('.beat').forEach((cell, i) => drawBeat(cell, grid[i], state.labels[i]));
-  const delta = (tick-begin-state.total)/4;
-  $('#hint').textContent = delta ? '원곡보다 '+Math.abs(delta)+'박 '+(delta>0?'길어졌습니다.':'짧아졌습니다.')+
+  const delta = tick-begin-Math.round(state.total*3);
+  $('#hint').textContent = delta ? '원곡보다 '+beatText(Math.abs(delta))+'박 '+(delta>0?'길어졌습니다.':'짧아졌습니다.')+
     ' 마디 경계를 확인하세요.' : '율명이나 쉼표를 눌러 편집하세요.';
   $('#undo').disabled = !historyStack.length;
   update(shift);
@@ -215,7 +237,10 @@ function editNote(index) {
     pitch.add(new Option(yul(note)+'  ·  '+name+(Math.floor(actual/12)-1),note));
   }
   pitch.value = event.pitch ?? '';
-  beats.value = event.ticks/4;
+  beats.setCustomValidity('');
+  beats.value = beatText(Math.round(event.ticks*3));
+  ornament.value = event.ornament || '';
+  ornament.disabled = pitch.value === '';
   lyric.value = event.lyric;
   lyric.disabled = pitch.value === '';
   showFingering();
@@ -232,14 +257,23 @@ main.onkeydown = e => {
     e.target.click();
   }
 };
-pitch.onchange = () => { showFingering(); lyric.disabled = pitch.value === ''; };
+pitch.onchange = () => { showFingering(); ornament.disabled = lyric.disabled = pitch.value === ''; };
 $('#cancel').onclick = () => editor.close();
 $('#edit').onsubmit = e => {
   e.preventDefault();
   const event = events[selected];
+  const parts = beats.value.trim().split('/');
+  const exact = 12*Number(parts[0])/Number(parts[1] ?? 1);
+  const units = Math.round(exact);
+  if (parts.length>2 || !Number.isFinite(exact) || Math.abs(exact-units)>1e-6 ||
+      units<2 || units>1536 || (units%2 && units%3)) {
+    beats.setCustomValidity('1/4박 또는 1/6박 단위로 최대 128박까지 입력하세요.');
+    beats.reportValidity();
+    return;
+  }
   historyStack.push([selected, event]);
   events[selected] = {...event, pitch:pitch.value === '' ? null : Number(pitch.value),
-    ticks:Number(beats.value)*4, lyric:lyric.disabled ? '' : lyric.value};
+    ticks:units/3, ornament:ornament.disabled ? "" : ornament.value, lyric:lyric.disabled ? '' : lyric.value};
   editor.close();
   redraw();
 };
@@ -260,7 +294,7 @@ hangul.onclick = async () => {
   try {
     const response = await fetch(location.origin+'/hwpx', {
       method:'POST', headers:{'X-Score':'1'},
-      body:JSON.stringify({title, instrument:flute.value, shift, events, pickup:state.pickup})
+      body:JSON.stringify({title, instrument:flute.value, shift, events, meter:state.meter, pickup:state.pickup})
     });
     if (!response.ok) throw Error(await response.text());
     const link = document.createElement('a');

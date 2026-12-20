@@ -145,7 +145,7 @@ def save_workbook(path, systems, order=None, locations=None):
     book = Workbook()
     score = book.active
     score.title = "정간보 입력"
-    score.append(["gyenames", "octave", "beats", "lyrics", "accidental", "measure"])
+    score.append(["gyenames", "octave", "beats", "lyrics", "accidental", "measure", "meter", "pickup"])
     detail = book.create_sheet("원본 대조")
     detail.append(["쪽", "단", "마디", "시작 박(0 기준)", "음", "길이(박)", "붙임줄 연결", "X", "Y"])
     checks = book.create_sheet("마디 검사")
@@ -172,6 +172,9 @@ def save_workbook(path, systems, order=None, locations=None):
     previous = None
     for number in order if expanded else by_bar:
         for system, event in by_bar[number]:
+            meter = system["meter"]
+            factor = 1.5 if meter and meter.endswith("/8") else 1
+            length = event["beats"]/factor if event["beats"] is not None else None
             tied = (event.get("tie_in") and previous and previous.get("tie_out")
                     and event["midi"] == previous["midi"])
             previous = event
@@ -179,7 +182,7 @@ def save_workbook(path, systems, order=None, locations=None):
                 duration = score.cell(score.max_row, 3)
                 if duration.value is None or event["beats"] is None:
                     raise ValueError("붙임줄의 길이를 확인할 수 없습니다.")
-                duration.value += event["beats"]
+                duration.value += length
                 continue
             if locations is not None:
                 locations.append((system["page"], system["system"], event["x"]))
@@ -190,7 +193,10 @@ def save_workbook(path, systems, order=None, locations=None):
                 name = "도레미파솔라시"["CDEFGAB".index(written[0])]
                 octave = int(written[1:])-3
                 sign = {-1: "b", 0: "♮", 1: "#"}[event["alter"]]
-            score.append([name, octave, event["beats"], event.get("lyric", ""), sign, event["measure"]])
+            first = systems[0]["measures"][0]
+            pickup = first["beats"]/factor if score.max_row == 1 and first["rhythm"] == "pickup" else None
+            score.append([name, octave, length, event.get("lyric", ""), sign, event["measure"],
+                          meter, pickup])
     for sheet in book:
         sheet.freeze_panes = "A2"
         sheet.auto_filter.ref = sheet.dimensions

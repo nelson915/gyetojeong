@@ -65,6 +65,7 @@ def normalize(root):
     if len(root.findall("part")) != 1:
         raise ValueError("대금 단선율 한 파트만 지원합니다.")
     zero = False
+    numerator, denominator = 4, 4
     for m in root.findall("part/measure"):
         if not groups or any(p.get("new-system") == "yes" or p.get("new-page") == "yes"
                              for p in m.findall("print")):
@@ -73,16 +74,20 @@ def normalize(root):
         for line in m.findall("barline"):
             for mark in line.findall("repeat") + line.findall("ending"):
                 line.remove(mark)
+        time = m.find("attributes/time")
+        if time is not None:
+            numerator = int(time.findtext("beats"))
+            denominator = int(time.findtext("beat-type"))
         divisions = m.find("attributes/divisions")
         if divisions is not None:
             zero = divisions.text == "0"
             if zero:
-                divisions.text = "1"
+                divisions.text = str(denominator // 4)
         if zero:
             notes = m.findall("note")
             if len(notes) != 1 or notes[0].find("rest[@measure='yes']") is None:
                 raise ValueError(f"{m.get('number')}마디의 박자 단위를 확인하세요.")
-            notes[0].find("duration").text = "4"
+            notes[0].find("duration").text = str(numerator)
     return groups
 
 

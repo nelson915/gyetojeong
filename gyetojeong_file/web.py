@@ -9,7 +9,7 @@ from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
 from gyetojeong_file import musicxml, pdf_score
-from gyetojeong_file.gyetojeong import BASE, Event, convert, export_hwpx
+from gyetojeong_file.gyetojeong import BASE, ORNAMENTS, Event, convert, export_hwpx
 
 FOLDER = Path(__file__).parent
 EXTENSIONS = {".xml", ".musicxml", ".mxl", ".xlsx", ".pdf", ".jpg", ".jpeg", ".png"}
@@ -51,15 +51,20 @@ def edited_score(data):
     total = 0
     for row in state["events"]:
         event = Event(**row)
-        if type(event.ticks) is not int or not 1 <= event.ticks <= 512:
+        if type(event.ticks) not in (int, float) or not 0 < event.ticks <= 512:
+            raise ValueError("음표 길이를 확인하세요.")
+        units = round(event.ticks*3)
+        if not units or abs(event.ticks*3-units)>1e-6 or (units%2 and units%3):
             raise ValueError("음표 길이를 확인하세요.")
         if event.pitch is not None and (type(event.pitch) is not int or not 0 <= event.pitch <= 127):
             raise ValueError("음높이를 확인하세요.")
+        if event.ornament and event.ornament not in ORNAMENTS:
+            raise ValueError("표현 기호를 확인하세요.")
         total += event.ticks
         events.append(event)
     if not events or total > 51200:
         raise ValueError("한 번에 100쪽 분량까지 저장할 수 있습니다.")
-    return export_hwpx(events, state["title"], instrument, shift, state["pickup"])
+    return export_hwpx(events, state["title"], instrument, shift, state["pickup"], state.get("meter","4/4"))
 
 
 class Handler(BaseHTTPRequestHandler):

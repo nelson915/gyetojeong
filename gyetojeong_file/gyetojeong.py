@@ -5,6 +5,7 @@ import json
 import shutil
 from dataclasses import asdict, dataclass
 from html import escape
+from fractions import Fraction
 from pathlib import Path
 
 from openpyxl import load_workbook
@@ -18,12 +19,28 @@ SIGNS = {"#": 1, "♯": 1, "1": 1, "b": -1, "♭": -1, "-1": -1,
          "♮": 0, "n": 0, "제자리": 0}
 
 
+METERS = {"4/4": 4, "3/4": 3, "6/8": 2, "9/8": 3, "12/8": 4}
+ORNAMENTS = ("농음", "추성", "퇴성", "숨표", "끊기", "트릴")
+
+
+def beat_units(value):
+    """Resolve Excel fractions and decimal approximations on a 12-unit beat."""
+    try:
+        units = Fraction(str(value)) * 12
+    except (ValueError, ZeroDivisionError) as exc:
+        raise ValueError("박 길이는 숫자 또는 분수로 입력하세요.") from exc
+    if abs(units - round(units)) > Fraction(1, 1000000):
+        raise ValueError("박 길이는 1/4박 또는 1/6박 단위로 입력하세요.")
+    return round(units)
+
+
 @dataclass(frozen=True)
 class Event:
     pitch: int | None
-    ticks: int  # 16분음표 단위
+    ticks: float  # 기존 API의 1박 = 4 ticks
     lyric: str = ""
     measure: str = ""
+    ornament: str = ""
 
 
 def yul(pitch, instrument, shift=0):
@@ -42,10 +59,13 @@ def yul(pitch, instrument, shift=0):
 
 def parse_event(row, key):
     name = row["gyenames"]
-    beats = float(row.get("beats") or 1)
-    if not 0 < beats <= 128 or not (beats * 4).is_integer():
-        raise ValueError("beats는 0.25부터 128까지 0.25 단위로 입력하세요.")
-    ticks = int(beats * 4)
+    units = beat_units(row.get("beats") or 1)
+    if not 0 < units <= 1536 or (units % 2 and units % 3):
+        raise ValueError("1/4박 또는 1/6박 단위로 최대 128박까지 입력하세요.")
+    ticks = units / 3
+    ornament = row.get("ornament", "")
+    if ornament and ornament not in ORNAMENTS:
+        raise ValueError("시김새와 표현 기호를 확인하세요.")
     if name in ("쉼", "쉼표", "△", "R"):
         return Event(None, ticks, measure=row.get("measure", ""))
     if name not in STEPS:
@@ -61,10 +81,11 @@ def parse_event(row, key):
     pitch = 60 + (octave - 1) * 12 + STEPS[name] + change
     if not 0 <= pitch <= 127:
         raise ValueError("옥타브 범위를 확인하세요.")
-    return Event(pitch, ticks, row.get("lyrics", ""), row.get("measure", ""))
+    return Event(pitch, ticks, row.get("lyrics", ""), row.get("measure", ""), ornament)
 
 
-def read_score(path, key):
+def read_score(path, key, *, include_settings=False):
+    meter, pickup = None, None
     if not -7 <= key <= 7:
         raise ValueError("조표는 -7부터 7까지입니다.")
     book = load_workbook(path, data_only=True, read_only=True)
@@ -79,6 +100,12 @@ def read_score(path, key):
             if not any(row.values()):
                 continue
             try:
+                if row.get("meter"):
+                    if meter and meter != row["meter"]:
+                        raise ValueError("곡 중간의 박자 변경은 지원하지 않습니다.")
+                    meter = row["meter"]
+                if row.get("pickup"):
+                    pickup = row["pickup"]
                 events.append(parse_event({"gyenames": "", **row}, key))
             except ValueError as exc:
                 raise ValueError(f"엑셀 {number}행 — {exc}") from exc
@@ -86,25 +113,49 @@ def read_score(path, key):
         book.close()
     if not events:
         raise ValueError("입력할 음표가 없습니다.")
-    return events
+    return (events, meter, pickup) if include_settings else events
 
 
-def layout(events, pickup=0):
-    # 각 박에서 음이 시작하는 위치만 기록한다. 연장 표시는 한 번만 쓴다.
-    beats = []
-    if not 0 <= pickup < 4 or pickup * 4 % 1:
-        raise ValueError("못갖춘마디는 0 이상 4박 미만, 0.25박 단위입니다.")
-    time = 64 - int(pickup * 4) if pickup else 0
+def timeline(events, pickup, meter):
+    if meter not in METERS:
+        raise ValueError("지원 박자 " + ", ".join(METERS))
+    column = 15 if METERS[meter] == 3 else 16
+    lead = beat_units(pickup)
+    if not 0 <= lead < METERS[meter]*12:
+        raise ValueError("못갖춘마디 길이를 확인하세요.")
+    time = column*12 - lead if lead else 0
+    beats, labels = [], {}
     for event in events:
-        end = time + event.ticks
-        while len(beats) * 4 < end:
+        end = time + round(event.ticks*3)
+        while len(beats)*12 < end:
             beats.append({})
-        beats[time // 4][time % 4] = event
-        boundary = (time // 4 + 1) * 4
-        if event.pitch is not None and end > boundary:
-            beats[boundary // 4][0] = "－"
+        index, offset = divmod(time, 12)
+        beats[index][offset] = event
+        if event.measure and (not lead or index >= column):
+            labels.setdefault(index - index % METERS[meter], event.measure)
+        if event.pitch is not None and end > (index+1)*12:
+            beats[index+1][0] = "－"
         time = end
-    return beats
+    return beats, labels, column
+
+
+def layout(events, pickup=0, meter="4/4"):
+    beats, _, _ = timeline(events, pickup, meter)
+    return [{k/3: v for k, v in b.items()} for b in beats]
+
+
+def groups(beat):
+    """One line per half or third, with paired notes read left to right."""
+    size = next(n for n in (1, 2, 3, 4, 6, 12) if all(i % (12//n) == 0 for i in beat))
+    step = 12//size
+    width = 2 if size >= 4 else 1
+    result = []
+    for start in range(0, 12, step*width):
+        offsets = [start]
+        if width == 2 and start+step in beat:
+            offsets.append(start+step)
+        result.append(offsets)
+    return result
 
 
 def cell(beat, label=""):
@@ -116,47 +167,34 @@ def cell(beat, label=""):
             return "<span>△</span>"
         return f'<span data-note="{item.pitch}"></span>'
 
-    def half(start):
-        # 16분음표 두 개도 한 가사 칸을 공유한다.
-        offsets = [start, start + 1] if start + 1 in beat else [start]
+    def line(offsets):
         notes = "".join(mark(i) for i in offsets)
         lyrics = "".join(
             f"<i>{escape(getattr(beat.get(i), 'lyric', ''))}</i>" for i in offsets
         )
         return f"<div><div>{notes}</div><small>{lyrics}</small></div>"
 
-    content = half(0) + half(2) if beat.keys() - {0} else half(0)
+    content = "".join(line(offsets) for offsets in groups(beat))
     number = f"<sup>{escape(label)}</sup>" if label else ""
     return f'<div class="beat">{number}{content}</div>'
 
 
-def measure_labels(events, pickup):
-    """붙임줄로 마디 첫 음이 생략돼도 원본 마디 번호를 보존한다."""
-    tick = 64 - int(pickup * 4) if pickup else 0
-    labels = {}
-    for event in events:
-        if event.measure and (not pickup or tick >= 64):
-            labels.setdefault(tick // 16 * 4, event.measure)
-        tick += event.ticks
-    return labels
-
-
-def render(events, title, instrument, shift, pickup=0, source=None):
-    beats = layout(events, pickup)
-    labels = measure_labels(events, pickup)
+def render(events, title, instrument, shift, pickup=0, source=None, meter="4/4"):
+    beats, labels, column = timeline(events, pickup, meter)
+    capacity = column * 8
     pages = []
-    for start in range(0, len(beats), 128):
-        chunk = beats[start:start+128]
-        chunk.extend({} for _ in range(128 - len(chunk)))
+    for start in range(0, len(beats), capacity):
+        chunk = beats[start:start+capacity]
+        chunk.extend({} for _ in range(capacity - len(chunk)))
         columns = []
         for col in range(8):
             cells = "".join(cell(chunk[i], labels.get(start+i, ""))
-                            for i in range(col*16, col*16+16))
+                            for i in range(col*column, (col+1)*column))
             columns.append(f'<section><header>{col+1}</header>{cells}</section>')
-        numbers = "".join(f"<div>{i}</div>" for i in range(1, 17))
+        numbers = "".join(f"<div>{i}</div>" for i in range(1, column+1))
         pages.append(f"""<article><aside><h1>{escape(title)}</h1>
-            <b class="flute"></b><b class="key"></b><b>4/4</b><b>6관청</b>
-            <b>{len(pages)+1} / {(len(beats)+127)//128}</b></aside>
+            <b class="flute"></b><b class="key"></b><b>{meter}</b><b>6관청</b>
+            <b>{len(pages)+1} / {(len(beats)+capacity-1)//capacity}</b></aside>
             {''.join(columns)}<footer><header>박</header>{numbers}</footer></article>""")
     # 미리보기와 엑셀에서 동일한 율명표를 사용한다.
     tables = {name: [yul(p, name) for p in range(-24, 152)] for name in BASE}
@@ -165,8 +203,9 @@ def render(events, title, instrument, shift, pickup=0, source=None):
     font = base64.b64encode((folder / "yul.otf").read_bytes()).decode("ascii")
     license_text = (folder / "FONT-LICENSE.txt").read_text(encoding="utf8")
     template = template.replace("@FONT@", font).replace("@LICENSE@", license_text)
-    state = dict(lowest={name: base-5 for name, base in BASE.items()},
-                 events=[asdict(e) for e in events], labels=labels, pickup=pickup,
+    template = template.replace("@COLUMN@", str(column)).replace("@BAR@", str(METERS[meter]))
+    state = dict(meter=meter, column=column, ornaments=ORNAMENTS, lowest={name: base-5 for name, base in BASE.items()},
+                 events=[asdict(e) for e in events], labels=labels, pickup=beat_units(pickup)/12,
                  instrument=instrument, shift=shift, source=source,
                  total=sum(e.ticks for e in events))
     # 악보의 가사나 제목이 script 요소를 닫지 못하도록 한다.
@@ -177,30 +216,34 @@ def render(events, title, instrument, shift, pickup=0, source=None):
             .replace("@PAGES@", "".join(pages)))
 
 
-def export_hwpx(events, title, instrument, shift, pickup):
+def export_hwpx(events, title, instrument, shift, pickup, meter="4/4"):
     if __package__:
         from .hwpx_export import make_hwpx
     else:
         from hwpx_export import make_hwpx
 
     slots = []
-    for beat in layout(events, pickup):
+    beats, _, column = timeline(events, pickup, meter)
+    for beat in beats:
         marks = {}
         for offset, event in beat.items():
             if isinstance(event, str):
-                marks[offset] = ("-", "")
+                marks[offset] = ("-", "", "")
             else:
-                marks[offset] = (yul(event.pitch, instrument, shift), event.lyric)
-        slots.append(marks)
-    return make_hwpx(slots, title, instrument, shift)
+                marks[offset] = (yul(event.pitch, instrument, shift), event.lyric, event.ornament)
+        slots.append([[marks.get(i, ("　", "", "")) for i in group] for group in groups(beat)])
+    return make_hwpx(slots, title, instrument, shift, meter, column)
 
 
-def convert(path, key=0, instrument="정악", shift=0, title=None, pdf=True, pickup=0, source=None):
+def convert(path, key=0, instrument="정악", shift=0, title=None, pdf=True, pickup=None, source=None, meter=None):
     if instrument not in BASE or not -24 <= shift <= 24:
         raise ValueError("악기 또는 이조 범위를 확인하세요.")
-    events = read_score(path, key)
+    events, sheet_meter, sheet_pickup = read_score(path, key, include_settings=True)
+    meter = meter or sheet_meter or "4/4"
+    if pickup is None:
+        pickup = sheet_pickup or 0
     html = path.with_name(path.stem + "_정간보.html")
-    html.write_text(render(events, title or path.stem, instrument, shift, pickup, source), encoding="utf8")
+    html.write_text(render(events, title or path.stem, instrument, shift, pickup, source, meter), encoding="utf8")
     book = load_workbook(path)
     sheet = book.active
     column = sheet.max_column + 1
@@ -211,7 +254,7 @@ def convert(path, key=0, instrument="정악", shift=0, title=None, pdf=True, pic
             sheet.cell(row[0].row, column, yul(next(items).pitch, instrument, shift))
     book.save(path.with_name(path.stem + "_hanja.xlsx"))
     html.with_suffix(".hwpx").write_bytes(
-        export_hwpx(events, title or path.stem, instrument, shift, pickup))
+        export_hwpx(events, title or path.stem, instrument, shift, pickup, meter))
     print(html)
     if pdf:
         from playwright.sync_api import sync_playwright
@@ -234,7 +277,8 @@ def main():
     parser.add_argument("--key", type=int, help="조표 수, 샵은 양수, 플랫은 음수")
     parser.add_argument("--instrument", choices=BASE, default="정악")
     parser.add_argument("--shift", type=int, default=0, help="반음 단위 이조 (-24~24)")
-    parser.add_argument("--pickup", type=float, default=0, help="못갖춘마디 길이 (박)")
+    parser.add_argument("--meter", choices=METERS)
+    parser.add_argument("--pickup", type=str, help="못갖춘마디 길이 (박)")
     parser.add_argument("--title")
     parser.add_argument("--no-pdf", action="store_true")
     args = parser.parse_args()
@@ -245,7 +289,7 @@ def main():
         key = args.key
         if key is None:
             key = 0 if args.file else int(input("조표 수 (샵 +, 플랫 -, 기본 0): ").strip() or 0)
-        convert(path, key, args.instrument, args.shift, args.title, not args.no_pdf, args.pickup)
+        convert(path, key, args.instrument, args.shift, args.title, not args.no_pdf, args.pickup, meter=args.meter)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
 

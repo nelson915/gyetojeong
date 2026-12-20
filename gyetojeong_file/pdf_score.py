@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pymupdf
 
-from gyetojeong_file.gyetojeong import BASE, convert
+from gyetojeong_file.gyetojeong import BASE, METERS, convert
 from gyetojeong_file.pdf_notes import extract, symbols
 from gyetojeong_file.pdf_rhythm import save_workbook
 
@@ -135,9 +135,10 @@ def staff_images(path, systems, locations):
 def generate(path, instrument="정악", shift=0, title=None, pdf=True):
     systems = extract(path)
     bars = [bar for s in systems for bar in s["measures"]]
+    meter = systems[0]["meter"]
     for s in systems:
-        if s["meter"] != "4/4":
-            raise ValueError("정간보 자동 출력은 현재 4/4박자만 지원합니다.")
+        if meter not in METERS or s["meter"] != meter:
+            raise ValueError("박자표를 확인하세요. 한 곡에 한 박자표를 지원합니다.")
         for bar in s["measures"]:
             if bar["review"] or bar["rhythm"] not in ("pickup", "ok"):
                 raise ValueError(f"{s['page']}쪽 {bar['number']}마디 번호와 박자를 확인하세요.")
@@ -146,7 +147,9 @@ def generate(path, instrument="정악", shift=0, title=None, pdf=True):
     locations = []
     book = save_workbook(path, systems, order, locations)
     pickup = bars[0]["beats"] if bars[0]["rhythm"] == "pickup" else 0
-    convert(book, instrument=instrument, shift=shift, title=title or path.stem,
+    if meter.endswith("/8"):
+        pickup /= 1.5
+    convert(book, meter=meter, instrument=instrument, shift=shift, title=title or path.stem,
             pdf=pdf, pickup=pickup, source=staff_images(path, systems, locations))
     print(f"{len(bars)}개 구간 → 연주 {len(order)-int(bool(pickup))}마디, 못갖춘마디 {pickup}박")
     return book
