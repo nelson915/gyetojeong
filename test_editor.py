@@ -9,6 +9,37 @@ from gyetojeong_file.gyetojeong import Event, render
 
 
 class EditorTests(unittest.TestCase):
+    def test_fingering_and_recommendations(self):
+        with sync_playwright() as driver:
+            chrome = shutil.which("chromium") or driver.chromium.executable_path
+            if not Path(chrome).exists():
+                self.skipTest("Chromium이 필요합니다.")
+            browser = driver.chromium.launch(executable_path=chrome)
+            page = browser.new_page()
+            page.set_default_timeout(4000)
+            page.set_content(render([Event(58, 2), Event(None, 4)], "임종", "정악", 0))
+            page.click("#analysis > summary")
+            first = 'span[data-index="0"]'
+            page.click(first)
+            self.assertIn("●●●●●●", page.inner_text("#fingers"))
+            page.select_option("#pitch", "59")
+            self.assertIn("반공", page.inner_text("#fingers"))
+            page.click("#cancel")
+            page.select_option("#flute", "산조")
+            self.assertIn("음역 밖 1회", page.inner_text("#analysis > summary"))
+            page.click("#analysis details:first-of-type summary")
+            self.assertIn("부담 감소", page.inner_text("#analysis details:first-of-type"))
+            page.click('[data-shift="3"]')
+            self.assertEqual(page.inner_text(first), "㑣")
+            self.assertIn("음역 밖 0회", page.inner_text("#analysis > summary"))
+            page.click(first)
+            page.select_option("#pitch", "")
+            page.click("button[type=submit]")
+            self.assertEqual(page.locator("[data-shift]").count(), 0)
+            page.click("#undo")
+            self.assertIn("추천 +3", page.inner_text("#analysis > summary"))
+            browser.close()
+
     def test_edit_undo_and_reopen(self):
         with sync_playwright() as driver, tempfile.TemporaryDirectory() as temp:
             chrome = shutil.which("chromium") or driver.chromium.executable_path

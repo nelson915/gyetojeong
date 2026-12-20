@@ -68,6 +68,30 @@ function shiftName(value) {
   return value ? (value > 0 ? '+' : '') + value+' 반음' : '원키';
 }
 
+function compareNotes(panel, counts, candidate) {
+  const details = element(panel,'details');
+  element(details,'summary',shiftName(candidate)+' 적용 전후 비교');
+  const changes = [];
+  function burden(info) {
+    return info.outside ? Infinity : info.cost;
+  }
+  for (const [midi, item] of counts) {
+    const before = fingering(midi+shift);
+    const after = fingering(midi+candidate);
+    const from = before.reasons.join(', ') || '기본 운지';
+    const to = after.reasons.join(', ') || '기본 운지';
+    if (from === to) continue;
+    const name = tables[flute.value][midi+candidate+24];
+    const trend = burden(before) > burden(after) ? '부담 감소' :
+      burden(before) < burden(after) ? '부담 증가' : '변화';
+    changes.push({count:item.count, text:trend+' · '+yul(midi)+' ('+from+') → '+
+      name+' ('+to+') · '+item.count+'회'});
+  }
+  changes.sort((a,b) => b.count-a.count);
+  for (const change of changes) element(details,'div',change.text);
+  if (!changes.length) element(details,'div','확인할 항목이 같습니다.');
+}
+
 function compareKeys() {
   const panel = $('#recommendations');
   const summary = $('#analysis summary');
@@ -123,10 +147,13 @@ function compareKeys() {
     }
   }
   element(panel,'p','★ 추정 추천 · 음역 밖 음을 먼저 줄이고 반공, 취구 조절, 교차운지, 미확인 운지와 확장 고음에 부담을 더합니다. 반 박 이하의 반공·취구 조절은 더 어렵게 봅니다. 항목별 횟수는 겹칠 수 있습니다.');
+  for (const choice of choices) compareNotes(panel, counts, choice.key);
   const issues = element(panel,'div');
+  issues.className = 'issues';
   for (const [midi, item] of counts) {
     const info = fingering(midi+shift);
     if (!info.reasons.length) continue;
+    if (!issues.childElementCount) element(issues,'p','현재 키에서 확인할 음 · 누르면 첫 위치의 운지를 볼 수 있습니다.');
     const button = element(issues,'button',yul(midi)+' '+item.count+'회 · '+info.reasons.join(', '));
     button.onclick = () => editNote(events.findIndex(e => e.pitch === midi));
   }
