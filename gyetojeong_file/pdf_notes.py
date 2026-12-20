@@ -72,11 +72,107 @@ def note_heads(staff, glyphs, staves=()):
                    review=abs(steps - round(steps)) > .2)
 
 
+SEMITONES = dict(zip("CDEFGAB", (0, 2, 4, 5, 7, 9, 11)))
+SIGNS = {"b": -1, "n": 0, "#": 1}
+# 높은음자리표의 맨 위 선에서 아래 방향으로 센 반 칸 수
+KEY_ROWS = {"b": [4, 1, 5, 2, 6, 3, 7], "#": [0, 3, -1, 2, 5, 1, 4]}
+
+
+def header(staff, glyphs, meter):
+    gap = staff.gap
+    marks = sorted((x, (y-staff.top)*2/gap, c) for x, y, c in glyphs
+                   if staff.left <= x < staff.left + 18*gap and -2 <= (y-staff.top)*2/gap <= 9
+                   and c not in (" ", "&"))
+    key = 0
+    end = staff.left + 3*gap
+    for x, row, c in marks:
+        if (c not in KEY_ROWS or abs(key) == 7 or key * SIGNS[c] < 0
+                or abs(row - KEY_ROWS[c][abs(key)]) > .25 or x-end > 2*gap):
+            break
+        key += SIGNS[c]
+        end = x
+    digits = [(x, row, c) for x, row, c in marks if x > end and c.isdecimal()]
+    if digits:
+        parts = ["".join(c for _, row, c in digits if abs(row-r) < .25) for r in (2, 6)]
+        if all(parts):
+            meter = "/".join(parts)
+            end = digits[-1][0]
+    return key, meter, end
+
+
+def boundaries(staff, rects, start):
+    gap = staff.gap
+    # 음표 기둥을 제외하고 겹세로줄과 도돌이표의 선을 하나로 묶는다.
+    bars = sorted(r.x0 for r in rects if r.width < .5*gap
+                  and abs(r.y0-staff.top) < .05*gap
+                  and abs(r.y1-staff.top-4*gap) < .05*gap
+                  and start + 3*gap < r.x0 < staff.right-gap)
+    result = [staff.left]
+    for x in bars:
+        if x-result[-1] > gap:
+            result.append(x)
+    return result + [staff.right]
+
+
+def printed_numbers(staff, bounds, words):
+    labels = {}
+    for x0, _, x1, y, text, *_ in words:
+        if text.isdecimal() and staff.gap < staff.top-y < 4*staff.gap:
+            center = (x0+x1)/2
+            i = min(range(len(bounds)-1), key=lambda j: abs(bounds[j]-center))
+            if abs(bounds[i]-center) < 2*staff.gap:
+                labels[i] = int(text)
+    return labels
+
+
+def tied(prev, note, curves, gap):
+    if not prev or prev["written"] != note["written"]:
+        return False
+    return any(abs(r.x0-prev["x"]-.7*gap) < gap and abs(r.x1-note["x"]-.7*gap) < gap
+               and min(abs(r.y0-note["y"]), abs(r.y1-note["y"])) < 1.5*gap
+               for r in curves)
+
+
+def assign_pitches(notes, signs, key, curves, gap):
+    defaults = {letter: 1 if key > 0 else -1
+                for letter in ("FCGDAEB" if key > 0 else "BEADGCF")[:abs(key)]}
+    active = {}
+    previous = None
+    for n in notes:
+        name = n["written"]
+        if not previous or previous["measure"] != n["measure"]:
+            active.clear()
+        matches = [(x, c) for x, y, c in signs if 0 < n["x"]-x < 2*gap
+                   and abs(y-n["y"]) < gap*.25 and x >= n["bar_start"]
+                   and (not previous or x > previous["x"])]
+        source = "measure" if name in active else "key"
+        alteration = active.get(name, defaults.get(name[0], 0))
+        if matches:
+            _, mark = max(matches)
+            n["accidental"] = mark
+            active[name] = alteration = SIGNS[mark]
+            source = "explicit"
+        elif tied(previous, n, curves, gap):
+            # 마디를 넘는 붙임줄의 끝 음에만 앞 음의 임시표를 유지한다.
+            alteration = previous["alter"]
+            source = "tie"
+        midi = 12*(int(name[1:])+1) + SEMITONES[name[0]] + alteration
+        n.update(alter=alteration, pitch=name[0]+{-1:"b", 0:"", 1:"#"}[alteration]+name[1:],
+                 midi=midi, pitch_source=source)
+        previous = n
+
+
 def extract(path):
     systems = []
+    meter = None
+    next_bar = 1
     with pymupdf.open(path) as doc:
         for page in doc:
-            staves = list(detect_staves([d["rect"] for d in page.get_drawings()], page.rect.width))
+            drawings = page.get_drawings()
+            rects = [d["rect"] for d in drawings]
+            curves = [d["rect"] for d in drawings if any(i[0] == "c" for i in d["items"])]
+            words = page.get_text("words")
+            staves = list(detect_staves(rects, page.rect.width))
             glyphs = list(symbols(page))
             melody = [s for s in staves if not s.accompaniment]
             if not melody:
@@ -86,24 +182,72 @@ def extract(path):
                            and staff.left <= x < staff.left + 4*staff.gap
                            for x, y, c in glyphs):
                     raise ValueError(f"{page.number+1}쪽 {number}단의 OpusStd 높은음자리표를 확인하세요.")
+                key, meter, end = header(staff, glyphs, meter)
+                bounds = boundaries(staff, rects, end)
+                labels = printed_numbers(staff, bounds, words)
+                if not systems and labels.get(1) == 1 and 0 not in labels:
+                    next_bar = 0
+                notes = list(note_heads(staff, glyphs, staves))
+                measures = []
+                for i, (left, right) in enumerate(zip(bounds, bounds[1:])):
+                    bar = next_bar + i
+                    measures.append(dict(number=bar, left=round(left, 2), right=round(right, 2),
+                                         printed=labels.get(i), review=labels.get(i, bar) != bar))
+                    for n in notes:
+                        if left <= n["x"] < right:
+                            n.update(measure=bar, bar_start=left)
+                signs = [(x, y, c) for x, y, c in glyphs if x > end and c in SIGNS]
+                assign_pitches(notes, signs, key, curves, staff.gap)
+                next_bar += len(measures)
                 systems.append(dict(page=page.number+1, system=number, staff=asdict(staff),
-                                    notes=list(note_heads(staff, glyphs, staves))))
+                                    key=key, meter=meter, measures=measures, notes=notes))
     if not any(s["notes"] for s in systems):
         raise ValueError("지원하는 음표 머리를 찾지 못했습니다.")
     return systems
 
 
+def save_review(path, systems):
+    """원본은 보존하고 각 단 위에 실음 이름을 표시한다."""
+    colors = {"explicit": (.8, .13, .03), "measure": (.8, .13, .03),
+              "tie": (.42, .16, .68), "key": (0, .35, .37)}
+    with pymupdf.open(path) as doc:
+        for system in systems:
+            page = doc[system["page"]-1]
+            staff = system["staff"]
+            top, gap = staff["top"], staff["gap"]
+            for bar in system["measures"]:
+                page.draw_line((bar["left"], top), (bar["left"], top + 4*gap),
+                               color=(0, .5, .5), width=.7)
+            # 반복 구간의 1·2번 괄호와 겹치지 않도록 표시 줄을 올린다.
+            ending = any(w[4] in ("1.", "2.") and top-8*gap < w[3] < top-3*gap
+                         for w in page.get_text("words"))
+            baseline = max(2*gap, top - (8 if ending else 5)*gap)
+            for note in system["notes"]:
+                label = note["pitch"]
+                size = 1.1*gap
+                width = pymupdf.get_text_length(label, fontname="hebo", fontsize=size)
+                page.insert_text((note["x"]+.7*gap-width/2, baseline), label,
+                                 fontsize=size, fontname="hebo", color=colors[note["pitch_source"]])
+        doc.save(path.with_suffix(".pitch.pdf"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pdf", type=Path)
-    path = parser.parse_args().pdf
+    parser.add_argument("--review", action="store_true", help="음이름 확인용 PDF 저장")
+    args = parser.parse_args()
+    path = args.pdf
     try:
         systems = extract(path)
+        if args.review:
+            save_review(path, systems)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     output = path.with_suffix(".notes.json")
     output.write_text(json.dumps(systems, ensure_ascii=False, indent=2), encoding="utf8")
-    print(f"{len(systems)}단, 음표 머리 {sum(len(s['notes']) for s in systems)}개 — {output}")
+    bars = [b for s in systems for b in s["measures"]]
+    print(f"{len(systems)}단, {bars[0]['number']}~{bars[-1]['number']}마디, 번호 확인 필요 {sum(b['review'] for b in bars)}개")
+    print(f"음표 머리 {sum(len(s['notes']) for s in systems)}개 — {output}")
 
 
 if __name__ == "__main__":
