@@ -81,9 +81,12 @@ def prepare(gray):
                       for strip in strips]), len(strips)
 
 
-def prepare_score(path, output):
+def prepare_score(path, output, full_page=False):
     images = []
     for i, gray in enumerate(pages(path), 1):
+        if full_page:
+            images.append(Image.fromarray(deskew(gray)))
+            continue
         strip, count = prepare(gray)
         print(f"{i}쪽 — 대금 오선 {count}개", flush=True)
         images.append(Image.fromarray(strip))
@@ -92,14 +95,14 @@ def prepare_score(path, output):
     images[0].save(output, save_all=True, append_images=images[1:], compression="tiff_deflate")
 
 
-def recognize(path, executable=None):
+def recognize(path, executable=None, full_page=False):
     program = executable or os.getenv("AUDIVERIS") or shutil.which("audiveris") or shutil.which("Audiveris")
     if not program:
         raise ValueError("Audiveris 실행 경로를 --audiveris 옵션 또는 AUDIVERIS 환경 변수에 지정하세요.")
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         strips = work / "melody.tif"
-        prepare_score(path, strips)
+        prepare_score(path, strips, full_page)
         log = path.with_suffix(".scan.log")
         with log.open("w", encoding="utf8") as out:
             result = subprocess.run([str(program), "-batch", "-export", "-output", str(work),
@@ -109,6 +112,8 @@ def recognize(path, executable=None):
             raise ValueError(f"MusicXML {len(scores)}개 감지, Audiveris 종료 코드 {result.returncode}. {log} 확인")
         target = path.with_suffix(".scan.mxl")
         shutil.copyfile(scores[0], target)
+        if full_page:
+            return target, None
         output, source, corrections = prepare_xml(target, strips)
         print("붙임줄 보완 마디:", ", ".join(corrections) or "없음")
         return output, source

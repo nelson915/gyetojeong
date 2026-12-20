@@ -96,13 +96,21 @@ def piano_line(measure, divisions, staff, voice):
         end = max(end, cursor)
 
     result = []
+    pos = 0
     for event, group in groupby(slots[:end]):
         duration = len(list(group))
         if event is None:
             result.append((("쉼", None, ""), duration, "", set()))
         else:
-            pitch, _, lyric, ties = event[2]
+            _, onset, (pitch, length, lyric, ties) = event
+            # A higher voice can hide either end of a sustained note.
+            if pos != onset:
+                lyric = ""
+                ties = ties - {"stop"}
+            if pos + duration != onset + length:
+                ties = ties - {"start"}
             result.append((pitch, duration, lyric, ties))
+        pos += duration
     return result
 
 
@@ -165,7 +173,10 @@ def parse_part(root, part_id=None, staff=None, voice=None):
     rows, pending = [], None
     for index in play_order(bars):
         for pitch, ticks, lyric, ties in bars[index]["notes"]:
-            if ("stop" in ties) != (pending is not None) or (pending and pending != pitch):
+            # An omitted chord tone may carry the other end of a tie.
+            if staff and ("stop" not in ties or pending != pitch):
+                pending = None
+            if not staff and (("stop" in ties) != (pending is not None) or (pending and pending != pitch)):
                 raise ValueError(f"{bars[index]['label']}마디 붙임줄을 확인하세요.")
             if pending:
                 rows[-1][2] += ticks/4
@@ -173,7 +184,7 @@ def parse_part(root, part_id=None, staff=None, voice=None):
                 name, octave, sign = pitch
                 rows.append([name, octave, ticks/4, lyric, sign, bars[index]["label"]])
             pending = pitch if "start" in ties else None
-    if pending or not rows:
+    if (pending and not staff) or not rows:
         raise ValueError("음표 또는 마지막 붙임줄을 확인하세요.")
     return rows, pickup
 

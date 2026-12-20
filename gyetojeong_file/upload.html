@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>계투정 · 악보 불러오기</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f2e9;color:#173d38;font:16px/1.6 system-ui,sans-serif}
+main{max-width:660px;margin:5vh auto;padding:24px}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid;padding-bottom:14px}
+strong,h1{font-family:serif}strong{font-size:24px;letter-spacing:.2em}
+h1{margin:28px 0 0;font-size:30px}
+p,small{color:#546963;font-size:14px}p{margin:4px 0 20px}
+form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.wide{grid-column:1/-1}
+label{font-weight:600;font-size:14px}
+input,select,button{font:inherit;color:inherit;padding:12px;border:1px solid #b0bdb5;border-radius:6px;background:#fffef9;width:100%;margin-top:6px}
+button,select,::file-selector-button{cursor:pointer}
+::file-selector-button{background:#e4ede7;border:0;padding:10px;color:#173d38;margin-right:12px}
+input[type=file]{border:1px dashed #638077;padding:20px}
+button{background:#15493e;color:white;font-weight:bold;border:none}
+button:disabled{opacity:.6}
+#demo{background:none;color:#85462b;width:auto;text-decoration:underline;font-size:14px}
+#status{color:#913b21}
+@media(max-width:500px){form{grid-template-columns:1fr}main{margin:0 auto;padding:16px}}
+</style>
+<main>
+<header><strong>계투정</strong><button id="demo">두 손 피아노 예제 열기</button></header>
+<h1>대금 정간보 만들기</h1>
+<p>4/4 악보를 불러오세요. 변환한 뒤에도 율명과 키를 바꿀 수 있습니다.</p>
+<form>
+<label class="wide">악보 파일 · 최대 32MB
+<input type="file" id="file" required accept=".musicxml,.mxl,.xml,.pdf,.jpg,.jpeg,.png,.xlsx"></label>
+<label class="wide">곡 제목<input name="title" placeholder="파일 이름 사용"></label>
+<label class="wide">선율 선택
+<select name="mode">
+<option value="solo">단선율 · 디지털 PDF / MusicXML / 엑셀</option>
+<option value="scan">단선율 · 스캔 PDF / 사진</option>
+<option value="1">피아노 · 위 오선 (보통 오른손)</option>
+<option value="2">피아노 · 아래 오선 (보통 왼손)</option>
+</select></label>
+<small class="wide" id="help"></small>
+<label id="part">파트 ID<input name="part" placeholder="첫 파트 (예: P1)"></label>
+<label id="voice">성부 번호<input name="voice" placeholder="자동 · 가장 높은 음"></label>
+<label>대금 종류<select name="instrument"><option value="정악">정악대금 · 임종 B♭</option><option value="산조">산조대금 · 임종 C♯</option></select></label>
+<label>이조 (반음)<input type="number" name="shift" value="0" min="-24" max="24" required></label>
+<button class="wide" type="submit">정간보 열기 →</button>
+<div class="wide" id="status" role="status"></div>
+</form>
+</main>
+<script>
+const form=document.querySelector('form'), fields=form.elements;
+const file=document.querySelector('#file'), demo=document.querySelector('#demo');
+const message=document.querySelector('#status'), submit=form.querySelector('button');
+function update(){
+  const ext=file.files[0]?.name.split('.').pop().toLowerCase();
+  const piano=['1','2'].includes(fields.mode.value);
+  const xml=['mxl','xml','musicxml'].includes(ext);
+  document.querySelector('#voice').hidden=!piano;
+  document.querySelector('#part').hidden=!piano&&!xml;
+  document.querySelector('#help').textContent=piano?
+    'MusicXML이나 PDF·사진을 사용하세요. PDF·사진은 Audiveris가 필요합니다. 손마다 파트가 따로 있으면 해당 파트 ID와 위 오선을 선택하세요.':
+    '사진과 스캔 악보는 Audiveris 설치가 필요합니다.';
+}
+file.onchange=()=>{
+  const ext=file.files[0]?.name.split('.').pop().toLowerCase();
+  fields.mode.value=['png','jpg','jpeg'].includes(ext)?'scan':'solo';
+  fields.part.value=fields.voice.value='';
+  update();
+};
+fields.mode.onchange=update;
+update();
+async function openScore(score, options){
+  submit.disabled=demo.disabled=true;
+  message.textContent='악보를 읽고 있습니다. 이미지 인식은 몇 분 걸릴 수 있습니다.';
+  try{
+    options.set('ext','.'+score.name.split('.').pop().toLowerCase());
+    if(!options.get('title')) options.set('title',score.name.replace(/\.[^.]+$/,''));
+    const response=await fetch('/convert?'+options,{method:'POST',headers:{'X-Score':'1'},body:score});
+    if(!response.ok) throw Error(await response.text());
+    const html=await response.blob();
+    message.textContent='';
+    location.assign(URL.createObjectURL(html));
+  }catch(error){message.textContent=error.message}
+  finally{submit.disabled=demo.disabled=false}
+}
+form.onsubmit=e=>{
+  e.preventDefault();
+  const options=new URLSearchParams(new FormData(form));
+  for(const key of ['part','voice']) if(fields[key].parentElement.hidden) options.delete(key);
+  openScore(file.files[0],options);
+};
+demo.onclick=async()=>{
+  const blob=await (await fetch('/demo')).blob();
+  openScore(new File([blob],'두 손.musicxml'),new URLSearchParams({mode:'1'}));
+};
+</script>
+</html>

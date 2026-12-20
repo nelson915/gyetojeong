@@ -1,0 +1,45 @@
+import shutil
+import threading
+import unittest
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+from gyetojeong_file.web import Handler, ThreadingHTTPServer, FOLDER
+
+
+class UploadTests(unittest.TestCase):
+    def test_upload_edit_and_print(self):
+        with sync_playwright() as driver:
+            chrome = shutil.which("chromium") or driver.chromium.executable_path
+            if not Path(chrome).exists():
+                self.skipTest("Chromium이 필요합니다.")
+            server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            browser = driver.chromium.launch(executable_path=chrome)
+            page = browser.new_page()
+            page.set_default_timeout(4000)
+            home = f"http://127.0.0.1:{server.server_port}/"
+            page.goto(home)
+            page.click("#demo")
+            page.wait_for_selector("article")
+            self.assertEqual(page.locator("span[data-index]").count(), 3)
+            page.goto(home)
+            page.set_input_files("#file", FOLDER.parent / "examples/두손.musicxml")
+            page.select_option("[name=mode]", "2")
+            page.select_option("[name=instrument]", "산조")
+            page.fill("[name=shift]", "12")
+            page.click("button[type=submit]")
+            page.wait_for_selector("article")
+            self.assertEqual(page.input_value("#flute"), "산조")
+            first = 'span[data-index="0"]'
+            before = page.inner_text(first)
+            page.click('[data-step="1"]')
+            self.assertNotEqual(page.inner_text(first), before)
+            page.click(first)
+            self.assertEqual(page.input_value("#pitch"), "48")
+            page.keyboard.press("Escape")
+            self.assertTrue(page.pdf().startswith(b"%PDF"))
+            browser.close()

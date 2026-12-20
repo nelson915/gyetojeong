@@ -1,0 +1,88 @@
+"""개인용 로컬 악보 변환 서버."""
+import argparse
+import tempfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
+from xml.etree.ElementTree import ParseError
+from zipfile import BadZipFile
+
+from gyetojeong_file import musicxml, pdf_score
+from gyetojeong_file.gyetojeong import convert
+
+FOLDER = Path(__file__).parent
+EXTENSIONS = {".xml", ".musicxml", ".mxl", ".xlsx", ".pdf", ".jpg", ".jpeg", ".png"}
+
+
+def preview(path, options):
+    suffix = path.suffix
+    mode = options.get("mode", "solo")
+    piano = mode in ("1", "2")
+    settings = dict(title=options.get("title") or "연습곡", pdf=False,
+                    instrument=options.get("instrument", "정악"), shift=int(options.get("shift", 0)))
+    source = None
+    if suffix == ".xlsx":
+        if mode != "solo":
+            raise ValueError("엑셀은 단선율 엑셀 모드로 열어 주세요.")
+        convert(path, **settings)
+        book = path
+    elif suffix == ".pdf" and mode == "solo":
+        book = pdf_score.generate(path, **settings)
+    else:
+        if suffix in (".pdf", ".jpg", ".jpeg", ".png"):
+            try:
+                from gyetojeong_file.scan import recognize
+            except ImportError as exc:
+                raise ValueError("이미지 인식에는 requirements-scan.txt와 Audiveris가 필요합니다.") from exc
+            path, source = recognize(path, full_page=piano)
+        book = musicxml.generate(path, part=options.get("part") or None, source=source,
+                                 staff=int(mode) if piano else None,
+                                 voice=options.get("voice") if piano else None, **settings)
+    return book.with_name(book.stem + "_정간보.html").read_bytes()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, content, status=200, mime="text/html"):
+        self.send_response(status)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(content)
+
+    def do_GET(self):
+        if self.path == "/":
+            self.reply((FOLDER / "upload.html").read_bytes())
+        elif self.path == "/demo":
+            self.reply((FOLDER.parent / "examples/두손.musicxml").read_bytes(), mime="application/xml")
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        url = urlsplit(self.path)
+        if url.path != "/convert" or self.headers.get("X-Score") != "1":
+            return self.send_error(403)
+        try:
+            options = dict(parse_qsl(url.query))
+            suffix = options.get("ext", "")
+            size = int(self.headers.get("Content-Length", "0"))
+            if suffix not in EXTENSIONS or not 0 < size <= 32 * 1024**2:
+                raise ValueError("지원하는 형식의 32MB 이하 파일을 선택하세요.")
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / ("input" + suffix)
+                path.write_bytes(self.rfile.read(size))
+                result = preview(path, options)
+        except (ValueError, ParseError, BadZipFile) as exc:
+            return self.reply(str(exc).encode(), 400, "text/plain")
+        except Exception:
+            return self.reply("악보 형식과 파트, 인식 방식을 확인하세요.".encode(), 422, "text/plain")
+        self.reply(result)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8080)
+    args = parser.parse_args()
+    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
+        print(f"http://127.0.0.1:{server.server_port}", flush=True)
+        server.serve_forever()

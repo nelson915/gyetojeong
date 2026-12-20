@@ -26,3 +26,19 @@ class PianoTests(unittest.TestCase):
         measure.remove(measure.find("note"))
         rows, _ = parse_part(root, staff=1, voice="1")
         self.assertEqual(rows[0][:3], ["쉼", None, 2])
+
+    def test_hidden_tie_and_lyric(self):
+        from gyetojeong_file.musicxml import xml
+        root = xml("""<score-partwise><part><measure>
+          <attributes><divisions>1</divisions></attributes>
+          <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration>
+            <tie type="start"/><lyric><text>봄</text></lyric></note>
+          <backup><duration>4</duration></backup><forward><duration>1</duration></forward>
+          <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration></note>
+          </measure><measure>
+          <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration>
+            <tie type="stop"/></note>
+          </measure></part></score-partwise>""")
+        rows, _ = parse_part(root, staff=1)
+        self.assertEqual([(r[0], r[2], r[3]) for r in rows],
+                         [("도", 1, "봄"), ("솔", 1, ""), ("도", 6, "")])
