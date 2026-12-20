@@ -1,10 +1,12 @@
-"""OpusStd 디지털 악보의 각 단 최상단 높은음자리표에서 음표 머리 추출."""
+"""OpusStd 디지털 악보의 최상단 높은음자리표에서 음높이와 리듬을 판독한다."""
 import argparse
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import pymupdf
+
+from gyetojeong_file.pdf_rhythm import connect, read_system, save_workbook, timeline
 
 
 @dataclass(frozen=True)
@@ -43,7 +45,7 @@ def symbols(page):
                               ~pymupdf.TEXT_PRESERVE_IMAGES)["blocks"]:
         for line in block.get("lines", []):
             for span in line["spans"]:
-                if span["font"].split("+")[-1] == "OpusStd":
+                if span["font"].split("+")[-1] in ("OpusStd", "OpusSpecialStd"):
                     for char in span["chars"]:
                         yield (*char["origin"], char["c"])
 
@@ -166,6 +168,7 @@ def extract(path):
     systems = []
     meter = None
     next_bar = 1
+    previous = None
     with pymupdf.open(path) as doc:
         for page in doc:
             drawings = page.get_drawings()
@@ -201,12 +204,14 @@ def extract(path):
                 next_bar += len(measures)
                 systems.append(dict(page=page.number+1, system=number, staff=asdict(staff),
                                     key=key, meter=meter, measures=measures, notes=notes))
+                read_system(systems[-1], drawings, glyphs)
+                previous = connect(systems[-1], previous, curves)
     if not any(s["notes"] for s in systems):
         raise ValueError("지원하는 음표 머리를 찾지 못했습니다.")
     return systems
 
 
-def save_review(path, systems):
+def save_review(path, systems, rhythm=False):
     """원본은 보존하고 각 단 위에 실음 이름을 표시한다."""
     colors = {"explicit": (.8, .13, .03), "measure": (.8, .13, .03),
               "tie": (.42, .16, .68), "key": (0, .35, .37)}
@@ -221,33 +226,64 @@ def save_review(path, systems):
             # 반복 구간의 1·2번 괄호와 겹치지 않도록 표시 줄을 올린다.
             ending = any(w[4] in ("1.", "2.") and top-8*gap < w[3] < top-3*gap
                          for w in page.get_text("words"))
-            baseline = max(2*gap, top - (8 if ending else 5)*gap)
-            for note in system["notes"]:
-                label = note["pitch"]
+            baseline = max(2*gap, top - ((8 if ending else 5) + (1.35 if rhythm else 0))*gap)
+            if rhythm:
+                for bar in system["measures"]:
+                    if bar["rhythm"] not in ("ok", "pickup"):
+                        page.draw_rect((bar["left"], top, bar["right"], top+4*gap),
+                                       color=(.9, 0, 0), width=1)
+            for note in timeline(system) if rhythm else system["notes"]:
+                label = note.get("pitch", "R")
                 size = 1.1*gap
                 width = pymupdf.get_text_length(label, fontname="hebo", fontsize=size)
-                page.insert_text((note["x"]+.7*gap-width/2, baseline), label,
-                                 fontsize=size, fontname="hebo", color=colors[note["pitch_source"]])
-        doc.save(path.with_suffix(".pitch.pdf"))
+                center = note["x"]+.7*gap
+                color = colors.get(note.get("pitch_source"), (.3, .3, .3))
+                page.insert_text((center-width/2, baseline), label, fontsize=size,
+                                 fontname="hebo", color=color)
+                if rhythm:
+                    length = "?" if note["beats"] is None else f"{note['beats']:g}"
+                    if note.get("tie_in"):
+                        length = "~" + length
+                    size = min(gap, 4*gap/len(length))
+                    width = pymupdf.get_text_length(length, fontname="hebo", fontsize=size)
+                    page.insert_text((center-width/2, baseline+1.35*gap), length,
+                                     fontsize=size, fontname="hebo", color=color)
+        doc.save(path.with_suffix(".rhythm.pdf" if rhythm else ".pitch.pdf"))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pdf", type=Path)
     parser.add_argument("--review", action="store_true", help="음이름 확인용 PDF 저장")
+    parser.add_argument("--rhythm", action="store_true", help="박자 확인 PDF와 엑셀 저장")
     args = parser.parse_args()
     path = args.pdf
     try:
         systems = extract(path)
         if args.review:
             save_review(path, systems)
+        if args.rhythm:
+            save_review(path, systems, rhythm=True)
+            problems = [(s, b) for s in systems for b in s["measures"]
+                        if b["rhythm"] not in ("ok", "pickup")]
+            if not problems:
+                save_workbook(path, systems)
+            else:
+                print("박자 확인이 필요해 엑셀을 생성하지 않았습니다.")
+                for s, b in problems:
+                    print(f"{s['page']}쪽 {s['system']}단 {b['number']}마디 "
+                          f"x={b['left']} y={s['staff']['top']:.2f} "
+                          f"{b['beats']} / {b['expected']}박")
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     output = path.with_suffix(".notes.json")
     output.write_text(json.dumps(systems, ensure_ascii=False, indent=2), encoding="utf8")
     bars = [b for s in systems for b in s["measures"]]
     print(f"{len(systems)}단, {bars[0]['number']}~{bars[-1]['number']}마디, 번호 확인 필요 {sum(b['review'] for b in bars)}개")
-    print(f"음표 머리 {sum(len(s['notes']) for s in systems)}개 — {output}")
+    print(f"음표 머리 {sum(len(s['notes']) for s in systems)}개, "
+          f"쉼표 {sum(len(s['rests']) for s in systems)}개 — {output}")
+    if args.rhythm and problems:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

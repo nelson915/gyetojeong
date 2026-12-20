@@ -1,0 +1,66 @@
+import unittest
+
+from pymupdf import Rect
+
+from gyetojeong_file.pdf_rhythm import check_measure, connect, read_length, read_system
+
+
+def note(x):
+    return dict(x=x, y=20, symbol="œ", written="C5", pitch="C5", midi=72,
+                measure=1, kind="note", pitch_source="key", alter=0)
+
+
+def system(*notes):
+    return dict(staff=dict(top=10, gap=4, right=100), notes=list(notes), rests=[],
+                meter="4/4", measures=[dict(number=1, left=0, right=100)])
+
+
+class RhythmTests(unittest.TestCase):
+    def test_beams_and_flag(self):
+        stems = [Rect(20, 20, 20, 34), Rect(40, 20, 40, 34)]
+        beams = [Rect(20, 32, 40, 34), Rect(35, 30, 40, 32)]
+        self.assertEqual(read_length(note(20), stems, beams, [], 4), .5)
+        self.assertEqual(read_length(note(40), stems, beams, [], 4), .25)
+        self.assertEqual(read_length(note(20), stems, [], [(20, 31, "J")], 4), .5)
+
+    def test_dotted_note_and_rests(self):
+        s = system(note(20))
+        read_system(s, [dict(type="s", rect=Rect(20, 20, 20, 34))],
+                    [(28, 20, "™"), (40, 18, "‰"), (70, 18, "Ó")])
+        self.assertEqual(s["notes"][0]["beats"], 1.5)
+        self.assertEqual([r["offset"] for r in s["rests"]], [1.5, 2])
+        self.assertEqual(s["measures"][0]["rhythm"], "ok")
+
+    def test_whole_bar_rest(self):
+        s = system()
+        s["meter"] = "3/4"
+        read_system(s, [], [(25, 18, "∑")])
+        self.assertEqual(s["rests"][0]["beats"], 3)
+
+    def test_missing_stem_not_assumed_quarter(self):
+        s = system(note(20))
+        read_system(s, [], [])
+        self.assertTrue(s["notes"][0]["review"])
+        self.assertEqual(s["measures"][0]["rhythm"], "unknown")
+
+    def test_mismatch_and_pickup(self):
+        for number, status in [(0, "pickup"), (1, "mismatch")]:
+            bar = dict(number=number)
+            check_measure(bar, [dict(beats=.5)], "4/4")
+            self.assertEqual(bar["rhythm"], status)
+            self.assertEqual(bar["beats"], .5)
+
+    def test_cross_system_tie(self):
+        a, b = note(90), note(20)
+        prev = connect(system(a), None, [Rect(93, 15, 99, 17)])
+        connect(system(b), prev, [Rect(10, 15, 23, 17)])
+        self.assertTrue(a["tie_out"] and b["tie_in"])
+
+    def test_rest_breaks_tie(self):
+        a, b = note(20), note(60)
+        b["pitch_source"] = "tie"
+        s = system(a, b)
+        s["rests"] = [dict(x=40, kind="rest")]
+        connect(s, None, [])
+        self.assertFalse(b["tie_in"])
+        self.assertFalse(a["tie_out"])
