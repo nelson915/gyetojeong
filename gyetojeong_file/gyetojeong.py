@@ -165,11 +165,13 @@ def render(events, title, instrument, shift, pickup=0, source=None):
     font = base64.b64encode((folder / "yul.otf").read_bytes()).decode("ascii")
     license_text = (folder / "FONT-LICENSE.txt").read_text(encoding="utf8")
     template = template.replace("@FONT@", font).replace("@LICENSE@", license_text)
-    state = dict(events=[asdict(e) for e in events], labels=labels, pickup=pickup,
+    state = dict(lowest={name: base-5 for name, base in BASE.items()},
+                 events=[asdict(e) for e in events], labels=labels, pickup=pickup,
                  instrument=instrument, shift=shift, source=source,
                  total=sum(e.ticks for e in events))
     # 악보의 가사나 제목이 script 요소를 닫지 못하도록 한다.
     payload = json.dumps(state, ensure_ascii=False).replace("<", r"\u003c")
+    template = template.replace("@FINGERING@", (folder / "fingering.js").read_text(encoding="utf8"))
     return (template.replace("@TABLES@", json.dumps(tables, ensure_ascii=False))
             .replace("@STATE@", payload)
             .replace("@PAGES@", "".join(pages)))

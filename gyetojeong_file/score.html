@@ -51,12 +51,21 @@ dialog p {color:#476560; font-size:13px}
 #original {position:relative; margin:18px 0; border:1px solid #ccd7d3}
 #original img {width:100%; display:block}
 #original div {position:absolute; inset:0 auto 0 0; transform:translateX(-50%); width:1.6%; background:#ffac2180; border-bottom:3px solid #ba5900}
+#analysis {max-width:194mm; margin:12px auto; padding:12px 16px; background:white; border-radius:8px}
+#analysis summary {cursor:pointer; font-weight:600; line-height:1.7}
+#analysis table {width:100%; text-align:center; border-collapse:collapse; margin-top:12px}
+#analysis td,#analysis th {padding:6px 2px; border-bottom:1px solid #dce5df}
+#analysis button {font-family:Yul,sans-serif; background:#e8f1ee; margin:3px}
+#analysis button:hover {background:#cce5dc}
+#analysis p,#fingers {line-height:1.65}
+#fingers {background:#edf5ef; padding:10px}
 @media screen {
+ #analysis[open] ~ main [data-review] {background:#ffedcd; border-radius:4px}
  [data-index] {cursor:pointer}
  [data-index]:is(:hover,:focus) {background:#ffe0a2; border-radius:4px; outline:3px solid #ffe0a2}
 }
 @media print {
- #hint, dialog {display:none}
+ #analysis, #hint, dialog {display:none}
  nav {display:none}
  body,article {margin:0; box-shadow:none; background:white}
  article+article {break-before:page}
@@ -67,12 +76,13 @@ dialog p {color:#476560; font-size:13px}
 <output></output><button data-step="1">+1</button><button data-step="12">+12</button>
 <button id="reset">원키</button><button id="undo" disabled>되돌리기</button>
 <button id="save">편집본 저장</button><button id="hwpx" hidden>한글 저장</button><button id="print">PDF 저장 · 인쇄</button></nav>
+<details id="analysis"><summary>6공 운지 · 키 추천</summary><div id="recommendations"></div></details>
 <div id="hint" role="status">율명이나 쉼표를 눌러 편집하세요.</div>
 <main>@PAGES@</main>
 <dialog id="editor" aria-labelledby="heading">
 <form id="edit">
 <h2 id="heading">음표 편집</h2>
-<p id="location"></p>
+<p id="location"></p><p id="fingers"></p>
 <div id="original" hidden><img alt="원본 오선보"><div></div></div>
 <div class="fields">
 <label>율명 · 실음<select id="pitch"></select></label>
@@ -101,6 +111,7 @@ const pitch = $('#pitch');
 const lyric = $('#lyric');
 const beats = $('#beats');
 
+@FINGERING@
 function yul(midi) {
   return tables[flute.value][midi + shift + 24];
 }
@@ -115,8 +126,12 @@ function update(value) {
   document.querySelectorAll('[data-note]').forEach(el => {
     const text = yul(Number(el.dataset.note));
     el.textContent = text;
+    const actual = Number(el.dataset.note)+shift;
+    el.title = describe(actual);
+    el.toggleAttribute('data-review', fingering(actual).reasons.length > 0);
     el.style.fontSize = Array.from(text).length > 1 ? (!el.matches(':only-child') ? '6pt' : '10pt') : '';
   });
+  compareKeys();
 }
 
 function element(parent, tag, text='') {
@@ -200,6 +215,7 @@ function editNote(index) {
   beats.value = event.ticks/4;
   lyric.value = event.lyric;
   lyric.disabled = pitch.value === '';
+  showFingering();
   editor.showModal();
 }
 
@@ -213,7 +229,7 @@ main.onkeydown = e => {
     e.target.click();
   }
 };
-pitch.onchange = () => { lyric.disabled = pitch.value === ''; };
+pitch.onchange = () => { showFingering(); lyric.disabled = pitch.value === ''; };
 $('#cancel').onclick = () => editor.close();
 $('#edit').onsubmit = e => {
   e.preventDefault();
