@@ -30,6 +30,39 @@ def pages(path):
             yield np.asarray(canvas)
 
 
+def photo_page(gray):
+    """Rectify a light sheet on a dark surface, then flatten uneven lighting."""
+    h, w = gray.shape
+    corners = [gray[y, x] for y in (0, -1) for x in (0, -1)]
+    paper = np.percentile(gray[h//3:2*h//3, w//3:2*w//3], 80)
+    background = np.median(corners)
+    if paper - background > 60:
+        mask = cv2.threshold(gray, float(background + .35*(paper-background)),
+                             255, cv2.THRESH_BINARY)[1]
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if contours:
+            edge = max(contours, key=cv2.contourArea)
+            poly = cv2.approxPolyDP(edge, .015*cv2.arcLength(edge, True), True)
+            if (len(poly) == 4 and cv2.isContourConvex(poly)
+                    and .35*w*h < cv2.contourArea(poly) < .99*w*h):
+                pts = poly[:, 0].astype(np.float32)
+                left, right = np.split(pts[pts[:, 0].argsort()], 2)
+                tl, bl = left[left[:, 1].argsort()]
+                tr, br = right[right[:, 1].argsort()]
+                width = round(max(np.linalg.norm(tr-tl), np.linalg.norm(br-bl)))
+                height = round(max(np.linalg.norm(bl-tl), np.linalg.norm(br-tr)))
+                target = np.float32([[0,0], [width-1,0], [width-1,height-1], [0,height-1]])
+                transform = cv2.getPerspectiveTransform(np.float32([tl,tr,br,bl]), target)
+                gray = cv2.warpPerspective(gray, transform, (width,height), borderValue=255)
+    # Estimate the surrounding paper brightness at low resolution.
+    small = cv2.resize(gray, (96, 96), interpolation=cv2.INTER_AREA)
+    light = cv2.dilate(small, np.ones((5,5), np.uint8))
+    if np.percentile(light, 10) < 230:
+        field = cv2.resize(light, gray.shape[::-1], interpolation=cv2.INTER_LINEAR)
+        gray = cv2.divide(gray, np.maximum(field, 1), scale=255)
+    return gray
+
+
 def deskew(gray):
     """Estimate rotation from the longest nearly horizontal line segments."""
     h, w = gray.shape
@@ -84,6 +117,8 @@ def prepare(gray):
 def prepare_score(path, output, full_page=False):
     images = []
     for i, gray in enumerate(pages(path), 1):
+        if path.suffix.lower() != ".pdf":
+            gray = photo_page(gray)
         if full_page:
             images.append(Image.fromarray(deskew(gray)))
             continue

@@ -18,6 +18,18 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(count, 2)
         self.assertGreater(result.shape[1], 960)
 
+    def test_shadow_and_perspective(self):
+        import cv2
+        import numpy as np
+        from gyetojeong_file.scan import prepare, photo_page
+        corners = np.float32([[0,0],[959,0],[959,569],[0,569]])
+        skewed = np.float32([[90,30],[1010,85],[1040,620],[30,650]])
+        image = cv2.warpPerspective(self.page, cv2.getPerspectiveTransform(corners, skewed),
+                                    (1080,700), borderValue=40)
+        shaded = (image*np.linspace(.55,1,1080)).astype("uint8")
+        self.assertEqual(prepare(photo_page(shaded))[1], 2)
+        self.assertTrue(np.array_equal(photo_page(self.page), self.page))
+
     def test_skew(self):
         import cv2
         from gyetojeong_file.scan import prepare
