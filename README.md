@@ -1,6 +1,6 @@
 # 계투정
 
-디지털 PDF의 맨 위 선율, 단선율 MusicXML 또는 엑셀을 6관청 대금용 4/4 정간보로 변환합니다. A4 세로 한 면에 오른쪽부터 8열, 한 열에 위에서 아래로 16박을 넣습니다.
+디지털 PDF나 스캔 이미지의 맨 위 선율, 단선율 MusicXML 또는 엑셀을 6관청 대금용 4/4 정간보로 변환합니다. A4 세로 한 면에 오른쪽부터 8열, 한 열에 위에서 아래로 16박을 넣습니다.
 
 ## 시작하기
 
@@ -51,6 +51,27 @@ python3 -m gyetojeong_file.pdf_score song.pdf --instrument 정악 --shift 0
 - 일반 도돌이표는 한 번 더 연주하고, 두 번째 연주에서는 1번 괄호를 건너뜁니다. 중첩 반복, 여러 절 가사, D.C.와 D.S.는 지원하지 않습니다.
 - 엑셀의 연주 순서 시트에서 원본 마디 번호와 몇 번째 연주인지 확인합니다. 박수 또는 마디 번호 오류가 있으면 자동 변환이 중단됩니다. 이때 아래의 `--rhythm` 명령으로 원본 위치를 확인하세요.
 - 스캔 PDF와 사진은 아직 지원하지 않습니다. 판독한 가사와 도돌이표를 원본과 비교하세요.
+
+## 스캔 PDF와 사진에서 정간보 만들기
+
+[Audiveris](https://github.com/Audiveris/audiveris/releases)를 별도로 설치합니다. 5.11.0으로 검증했습니다. 실행 파일이 PATH에 없다면 아래와 같이 지정합니다.
+
+```sh
+python3 -m pip install -r requirements-scan.txt
+export AUDIVERIS="/path/to/Audiveris"
+python3 -m gyetojeong_file.scan scan.pdf --title "연습곡"
+python3 -m gyetojeong_file.scan photo.jpg --instrument 산조 --shift 1
+```
+
+높은음자리표 4/4 단선율을 대상으로 합니다. 330dpi 안팎의 선명한 PDF나 수평에 가깝게 찍은 이미지를 권장합니다. 기울기를 보정하고 왼쪽 세로줄로 연결된 오선 중 맨 위를 선택합니다. 원근 왜곡이나 따로 떨어진 반주 오선은 잘못 읽을 수 있습니다. 가사와 반복 전개는 제외하고 인쇄 순서대로 출력합니다.
+
+입력 파일 옆에 Audiveris의 원본 MXL과 로그, 온쉼표와 붙임줄을 보정한 `.scan.musicxml`, 엑셀, 편집용 HTML과 정간보 PDF가 생깁니다. 편집 화면에서 오선 이미지와 대조하세요. 같은 오선 안에서 연속된 같은 음 사이의 곡선을 검사하므로 줄을 넘는 붙임줄은 직접 확인하세요.
+
+같은 곡의 디지털 원본이 있으면 아래 명령으로 마디별 음높이·쉼표, 길이, 붙임줄 차이를 CSV에 기록합니다. 인식 자체에는 디지털 원본이 필요하지 않습니다.
+
+```sh
+python3 -m gyetojeong_file.compare_scan original.pdf scan.scan.musicxml
+```
 
 ## 입력
 

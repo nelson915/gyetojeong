@@ -116,9 +116,11 @@ def parse_part(root, part_id=None):
     return rows, pickup
 
 
-def generate(path, part=None, instrument="정악", shift=0, title=None, pdf=True):
+def generate(path, part=None, instrument="정악", shift=0, title=None, pdf=True, source=None):
     root = document(path)
     rows, pickup = parse_part(root, part)
+    if source and len(source["points"]) != len(rows):
+        raise ValueError("음표와 원본 위치 수가 다릅니다. MusicXML을 확인하세요.")
     book = Workbook()
     sheet = book.active
     sheet.append(["gyenames", "octave", "beats", "lyrics", "accidental", "measure"])
@@ -132,7 +134,7 @@ def generate(path, part=None, instrument="정악", shift=0, title=None, pdf=True
     output = path.with_suffix(".xml.xlsx")
     book.save(output)
     title = title or root.findtext("work/work-title") or root.findtext("movement-title") or path.stem
-    convert(output, instrument=instrument, shift=shift, title=title, pdf=pdf, pickup=pickup)
+    convert(output, instrument=instrument, shift=shift, title=title, pdf=pdf, pickup=pickup, source=source)
     return output
 
 

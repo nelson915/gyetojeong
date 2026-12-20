@@ -1,0 +1,74 @@
+import unittest
+from importlib.util import find_spec
+
+
+@unittest.skipUnless(find_spec("cv2"), "requirements-scan.txt 설치 필요")
+class ScanTests(unittest.TestCase):
+    def setUp(self):
+        import numpy as np
+        self.page = np.full((570, 960), 255, dtype=np.uint8)
+        for start in (100, 210, 400):
+            for y in range(start, start+41, 10):
+                self.page[y:y+2, 50:910] = 0
+        self.page[100:251, 50:52] = 0
+
+    def test_solo_and_joined(self):
+        from gyetojeong_file.scan import prepare
+        result, count = prepare(self.page)
+        self.assertEqual(count, 2)
+        self.assertGreater(result.shape[1], 960)
+
+    def test_skew(self):
+        import cv2
+        from gyetojeong_file.scan import prepare
+        matrix = cv2.getRotationMatrix2D((480, 285), -3, 1)
+        image = cv2.warpAffine(self.page, matrix, (960, 570), borderValue=255)
+        self.assertEqual(prepare(image)[1], 2)
+
+    def test_skewed_staff_is_not_a_tie(self):
+        from gyetojeong_file.scan_score import tie_arc
+        self.page[59:61, :70] = 0
+        self.page[60:62, 70:] = 0
+        self.assertFalse(tie_arc(self.page, 20, 120, 40, 20))
+
+    def test_blank(self):
+        from gyetojeong_file.scan import prepare
+        self.page[:] = 255
+        with self.assertRaisesRegex(ValueError, "오선"):
+            prepare(self.page)
+
+    def test_arc_vs_plain_staff(self):
+        import cv2
+        from gyetojeong_file.scan_score import tie_arc
+        self.assertFalse(tie_arc(self.page, 100, 150, 110, 10))
+        cv2.ellipse(self.page, (125, 116), (25, 7), 0, 0, 180, 0, 2)
+        self.assertTrue(tie_arc(self.page, 100, 150, 110, 10))
+
+    def test_empty_sheet_divisions(self):
+        from gyetojeong_file.musicxml import xml
+        from gyetojeong_file.scan_score import normalize
+        root = xml('<score-partwise><part><measure><attributes><divisions>0</divisions>'
+                   '</attributes><note><rest measure="yes"/><duration>1</duration></note>'
+                   '</measure></part></score-partwise>')
+        normalize(root)
+        self.assertEqual(root.findtext(".//divisions"), "1")
+        self.assertEqual(root.findtext(".//duration"), "4")
+
+    def test_reject_invalid_divisions(self):
+        from gyetojeong_file.musicxml import xml
+        from gyetojeong_file.scan_score import normalize
+        root = xml('<score-partwise><part><measure><attributes><divisions>0</divisions>'
+                   '</attributes><note><pitch/></note></measure></part></score-partwise>')
+        with self.assertRaises(ValueError):
+            normalize(root)
+
+
+class ComparisonTests(unittest.TestCase):
+    def test_separate_error_counts(self):
+        import tempfile
+        from pathlib import Path
+        from gyetojeong_file.compare_scan import compare
+        ref = [(1, [(60, 1, False), (None, 1, False)]), (2, [(71, 2, False)])]
+        found = [[(61, 1, False), (None, 2, False)], [(71, 2, True)]]
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertEqual(compare(ref, found, Path(temp)/"test.csv"), (3, [1, 1, 1]))
