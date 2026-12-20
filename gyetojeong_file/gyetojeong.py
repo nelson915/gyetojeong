@@ -1,5 +1,6 @@
 """대금용 단선율 엑셀을 정간보와 율명표로 변환한다."""
 import argparse
+import base64
 import json
 import shutil
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ class Event:
     pitch: int | None
     ticks: int  # 16분음표 단위
     lyric: str = ""
+    measure: str = ""
 
 
 def yul(pitch, instrument, shift=0):
@@ -42,7 +44,7 @@ def parse_event(row, key):
         raise ValueError("beats는 0.25부터 128까지 0.25 단위로 입력하세요.")
     ticks = int(beats * 4)
     if name in ("쉼", "쉼표", "△", "R"):
-        return Event(None, ticks)
+        return Event(None, ticks, measure=row.get("measure", ""))
     if name not in STEPS:
         raise ValueError(f"계이름 '{name}'을 확인하세요.")
     octave = int(row.get("octave") or 1)
@@ -56,7 +58,7 @@ def parse_event(row, key):
     pitch = 60 + (octave - 1) * 12 + STEPS[name] + change
     if not 0 <= pitch <= 127:
         raise ValueError("옥타브 범위를 확인하세요.")
-    return Event(pitch, ticks, row.get("lyrics", ""))
+    return Event(pitch, ticks, row.get("lyrics", ""), row.get("measure", ""))
 
 
 def read_score(path, key):
@@ -102,33 +104,51 @@ def layout(events, pickup=0):
     return beats
 
 
-def cell(beat):
+def cell(beat, label=""):
     def mark(offset):
         item = beat.get(offset, "")
         if isinstance(item, str):
             return f"<span>{item}</span>"
         if item.pitch is None:
             return "<span>△</span>"
-        return f'<span data-note="{item.pitch}"></span><small>{escape(item.lyric)}</small>'
+        return f'<span data-note="{item.pitch}"></span>'
 
     def half(start):
-        if start + 1 in beat:
-            return f'<div class="pair"><div>{mark(start)}</div><div>{mark(start+1)}</div></div>'
-        return f"<div>{mark(start)}</div>"
+        # 16분음표 두 개도 한 가사 칸을 공유한다.
+        offsets = [start, start + 1] if start + 1 in beat else [start]
+        notes = "".join(mark(i) for i in offsets)
+        lyrics = "".join(
+            f"<i>{escape(getattr(beat.get(i), 'lyric', ''))}</i>" for i in offsets
+        )
+        return f"<div><div>{notes}</div><small>{lyrics}</small></div>"
 
     content = half(0) + half(2) if beat.keys() - {0} else half(0)
-    return f'<div class="beat">{content}</div>'
+    number = f"<sup>{escape(label)}</sup>" if label else ""
+    return f'<div class="beat">{number}{content}</div>'
+
+
+def measure_labels(events, pickup):
+    """붙임줄로 마디 첫 음이 생략돼도 원본 마디 번호를 보존한다."""
+    tick = 64 - int(pickup * 4) if pickup else 0
+    labels = {}
+    for event in events:
+        if event.measure and (not pickup or tick >= 64):
+            labels.setdefault(tick // 16 * 4, event.measure)
+        tick += event.ticks
+    return labels
 
 
 def render(events, title, instrument, shift, pickup=0):
     beats = layout(events, pickup)
+    labels = measure_labels(events, pickup)
     pages = []
     for start in range(0, len(beats), 128):
         chunk = beats[start:start+128]
         chunk.extend({} for _ in range(128 - len(chunk)))
         columns = []
         for col in range(8):
-            cells = "".join(cell(b) for b in chunk[col*16:col*16+16])
+            cells = "".join(cell(chunk[i], labels.get(start+i, ""))
+                            for i in range(col*16, col*16+16))
             columns.append(f'<section><header>{col+1}</header>{cells}</section>')
         numbers = "".join(f"<div>{i}</div>" for i in range(1, 17))
         pages.append(f"""<article><aside><h1>{escape(title)}</h1>
@@ -138,6 +158,10 @@ def render(events, title, instrument, shift, pickup=0):
     # 미리보기와 엑셀에서 동일한 율명표를 사용한다.
     tables = {name: [yul(p, name) for p in range(-24, 152)] for name in BASE}
     template = Path(__file__).with_name("score.html").read_text(encoding="utf8")
+    folder = Path(__file__).parent
+    font = base64.b64encode((folder / "yul.otf").read_bytes()).decode("ascii")
+    license_text = (folder / "FONT-LICENSE.txt").read_text(encoding="utf8")
+    template = template.replace("@FONT@", font).replace("@LICENSE@", license_text)
     return (template.replace("@TABLES@", json.dumps(tables, ensure_ascii=False))
             .replace("@FLUTE@", instrument).replace("@SHIFT@", str(shift))
             .replace("@PAGES@", "".join(pages)))
@@ -166,6 +190,9 @@ def convert(path, key=0, instrument="정악", shift=0, title=None, pdf=True, pic
             page = browser.new_page()
             page.set_content(html.read_text(encoding="utf8"))
             page.wait_for_selector("body.ready")
+            page.evaluate("document.fonts.ready")
+            if not page.evaluate("document.fonts.check('15pt Yul', '㴌')"):
+                raise RuntimeError("율명 글꼴을 불러오지 못했습니다.")
             page.pdf(path=str(html.with_suffix(".pdf")), prefer_css_page_size=True,
                      print_background=True)
             browser.close()

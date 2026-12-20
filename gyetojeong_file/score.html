@@ -3,6 +3,8 @@
 <meta charset="utf-8">
 <title>계투정 · 대금 정간보</title>
 <style>
+/* @LICENSE@ */
+@font-face {font-family:Yul; src:url(data:font/otf;base64,@FONT@) format("opentype")}
 @page {size:A4; margin:0}
 * {box-sizing:border-box}
 body {margin:0; background:#e6e9e7; color:#172825; font:14px "Noto Sans CJK KR",sans-serif}
@@ -20,14 +22,17 @@ footer {width:6mm}
 header,footer div,aside b {display:grid; place-items:center; font-size:9pt; font-weight:400}
 header,aside b {background:#f1f5f3}
 .beat,footer div,aside b {border-top:0.16mm solid}
-.beat:nth-child(4n+2),footer div:nth-child(4n+2) {border-top-width:0.42mm}
-.beat {display:flex; flex-direction:column; overflow:hidden}
-.beat div {display:flex; flex:1; align-items:center; min-height:0; min-width:0}
-.beat span {width:73%; text-align:center; font:15pt/1 "Noto Serif CJK KR","Batang",serif}
-.beat small {width:27%; text-align:center; line-height:1; font-size:8pt; overflow-wrap:anywhere}
-.beat:not(:has(.pair)) {background:linear-gradient(to right,transparent 73%,#a5ada9 73%,#a5ada9 74%,transparent 74%)}
-.pair span {font-size:11pt}
-.pair small {font-size:7pt}
+.beat:nth-child(4n+2),footer div:nth-child(4n+2) {border-top-width:0.6mm}
+.beat {display:flex; flex-direction:column; position:relative}
+.beat sup {position:absolute; top:0; left:1px; color:#526c65; font:6pt/1.15 sans-serif}
+.beat div,.beat small {display:flex; align-items:center; min-width:0; min-height:0}
+.beat>div {flex:1}
+.beat>div>div {width:73%; justify-content:center}
+.beat span {text-align:center; font:15pt/1 Yul,"Noto Serif CJK KR",serif}
+.beat span:not(:only-child) {width:50%; font-size:11pt}
+.beat small {width:27%; height:100%; border-left:1px solid #bcc6c1; flex-direction:column; justify-content:center}
+.beat i {text-align:center; font:8pt/1.1 "Noto Sans CJK KR",sans-serif; white-space:nowrap}
+.beat i:not(:only-child) {height:50%; font-size:7pt}
 aside {width:16mm; grid-template-rows:1fr 31mm 18mm 18mm 18mm 12mm}
 h1 {margin:auto; writing-mode:vertical-rl; letter-spacing:2px; font: bold 17pt "Noto Serif CJK KR",serif; max-height:155mm; overflow-wrap:anywhere}
 aside b {white-space:pre-line; text-align:center}
@@ -58,7 +63,7 @@ function update(value) {
   document.querySelectorAll('[data-note]').forEach(el => {
     const text = tables[name][Number(el.dataset.note) + shift + 24];
     el.textContent = text;
-    el.style.fontSize = text.length > 1 ? (el.closest('.pair') ? '6pt' : '10pt') : '';
+    el.style.fontSize = text.length > 1 ? (!el.matches(':only-child') ? '6pt' : '10pt') : '';
   });
 }
 flute.onchange = () => update(shift);
@@ -66,6 +71,9 @@ document.querySelectorAll('[data-step]').forEach(el =>
   el.onclick = () => update(shift + Number(el.dataset.step)));
 document.querySelector('#reset').onclick = () => update(0);
 document.querySelector('#print').onclick = () => window.print();
+document.querySelectorAll('i').forEach(el => {
+  if (el.textContent.length > 1) el.style.fontSize = Math.min(7, 20/el.textContent.length) + 'pt';
+});
 update(shift);
 document.body.classList.add('ready');
 </script>

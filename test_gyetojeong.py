@@ -50,3 +50,15 @@ class ScoreTests(unittest.TestCase):
             result = load_workbook(path.with_name("song_hanja.xlsx"))
             self.assertEqual(result.active["D2"].value, "林")
             self.assertTrue(path.with_name("song_정간보.html").exists())
+
+    def test_tied_measure_and_repeat(self):
+        events = [Event(70, 18, "꿈", "104"), Event(72, 14, "길", "89")]
+        html = render(events, "반복", "정악", 0)
+        self.assertIn('<sup>104</sup>', html)
+        self.assertIn('<sup>89</sup>', html)
+        self.assertIn("data:font/otf;base64,T1RU", html)
+
+    def test_sixteenths_share_lyric_column(self):
+        events = [Event(79, 2, "가"), Event(75, 1, "나"), Event(77, 1, "다")]
+        html = render(events, "분할", "정악", 0)
+        self.assertIn("<small><i>나</i><i>다</i></small>", html)
