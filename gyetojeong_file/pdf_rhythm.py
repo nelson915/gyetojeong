@@ -136,7 +136,7 @@ def connect(system, previous, curves):
     return None
 
 
-def save_workbook(path, systems, order=None):
+def save_workbook(path, systems, order=None, locations=None):
     """첫 시트에는 연주할 길이를, 두 번째 시트에는 원본 기호를 보존한다."""
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
@@ -160,7 +160,7 @@ def save_workbook(path, systems, order=None):
             detail.append([s["page"], s["system"], event["measure"], event["offset"],
                            event.get("pitch", "쉼"), event["beats"], event.get("tie_in", False),
                            event["x"], event["y"]])
-            by_bar[event["measure"]].append(event)
+            by_bar[event["measure"]].append((s, event))
     expanded = order is not None
     if expanded:
         sequence = book.create_sheet("연주 순서")
@@ -171,7 +171,7 @@ def save_workbook(path, systems, order=None):
             sequence.append([i, number, counts[number]])
     previous = None
     for number in order if expanded else by_bar:
-        for event in by_bar[number]:
+        for system, event in by_bar[number]:
             tied = (event.get("tie_in") and previous and previous.get("tie_out")
                     and event["midi"] == previous["midi"])
             previous = event
@@ -181,6 +181,8 @@ def save_workbook(path, systems, order=None):
                     raise ValueError("붙임줄의 길이를 확인할 수 없습니다.")
                 duration.value += event["beats"]
                 continue
+            if locations is not None:
+                locations.append((system["page"], system["system"], event["x"]))
             if event["kind"] == "rest":
                 name, octave, sign = "쉼", None, None
             else:

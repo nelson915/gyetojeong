@@ -3,7 +3,7 @@ import argparse
 import base64
 import json
 import shutil
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from html import escape
 from pathlib import Path
 
@@ -138,7 +138,7 @@ def measure_labels(events, pickup):
     return labels
 
 
-def render(events, title, instrument, shift, pickup=0):
+def render(events, title, instrument, shift, pickup=0, source=None):
     beats = layout(events, pickup)
     labels = measure_labels(events, pickup)
     pages = []
@@ -162,17 +162,22 @@ def render(events, title, instrument, shift, pickup=0):
     font = base64.b64encode((folder / "yul.otf").read_bytes()).decode("ascii")
     license_text = (folder / "FONT-LICENSE.txt").read_text(encoding="utf8")
     template = template.replace("@FONT@", font).replace("@LICENSE@", license_text)
+    state = dict(events=[asdict(e) for e in events], labels=labels, pickup=pickup,
+                 instrument=instrument, shift=shift, source=source,
+                 total=sum(e.ticks for e in events))
+    # 악보의 가사나 제목이 script 요소를 닫지 못하도록 한다.
+    payload = json.dumps(state, ensure_ascii=False).replace("<", r"\u003c")
     return (template.replace("@TABLES@", json.dumps(tables, ensure_ascii=False))
-            .replace("@FLUTE@", instrument).replace("@SHIFT@", str(shift))
+            .replace("@STATE@", payload)
             .replace("@PAGES@", "".join(pages)))
 
 
-def convert(path, key=0, instrument="정악", shift=0, title=None, pdf=True, pickup=0):
+def convert(path, key=0, instrument="정악", shift=0, title=None, pdf=True, pickup=0, source=None):
     if instrument not in BASE or not -24 <= shift <= 24:
         raise ValueError("악기 또는 이조 범위를 확인하세요.")
     events = read_score(path, key)
     html = path.with_name(path.stem + "_정간보.html")
-    html.write_text(render(events, title or path.stem, instrument, shift, pickup), encoding="utf8")
+    html.write_text(render(events, title or path.stem, instrument, shift, pickup, source), encoding="utf8")
     book = load_workbook(path)
     sheet = book.active
     column = sheet.max_column + 1

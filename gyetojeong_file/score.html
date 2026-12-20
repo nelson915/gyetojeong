@@ -36,7 +36,27 @@ header,aside b {background:#f1f5f3}
 aside {width:16mm; grid-template-rows:1fr 31mm 18mm 18mm 18mm 12mm}
 h1 {margin:auto; writing-mode:vertical-rl; letter-spacing:2px; font: bold 17pt "Noto Serif CJK KR",serif; max-height:155mm; overflow-wrap:anywhere}
 aside b {white-space:pre-line; text-align:center}
+#hint {text-align:center; margin:14px 0; font-size:13px}
+button:disabled {opacity:.5;cursor:default}
+dialog {border:0; color:#163b35; padding:26px; border-radius:16px; width:min(680px,94vw); box-shadow:0 16px 80px #001b1866}
+dialog::backdrop {background:#071f20a6}
+h2 {margin:0}
+dialog p {color:#476560; font-size:13px}
+.fields {display:grid; grid-template-columns:2fr 1fr 1.5fr; gap:14px}
+.fields label {min-width:0; font-weight:600}
+.fields input,.fields select {display:block; width:100%; height:46px; margin-top:6px; font:16px Yul,"Noto Sans CJK KR",sans-serif; color:#183a33; border:1px solid #b4c7c1; border-radius:6px; padding:6px}
+.actions {display:flex; justify-content:flex-end; gap:8px; margin-top:22px}
+.actions button {padding:10px 24px; background:#e8f1ee}
+.actions button[type=submit] {background:#163b35; color:white}
+#original {position:relative; margin:18px 0; border:1px solid #ccd7d3}
+#original img {width:100%; display:block}
+#original div {position:absolute; inset:0 auto 0 0; transform:translateX(-50%); width:1.6%; background:#ffac2180; border-bottom:3px solid #ba5900}
+@media screen {
+ [data-index] {cursor:pointer}
+ [data-index]:is(:hover,:focus) {background:#ffe0a2; border-radius:4px; outline:3px solid #ffe0a2}
+}
 @media print {
+ #hint, dialog {display:none}
  nav {display:none}
  body,article {margin:0; box-shadow:none; background:white}
  article+article {break-before:page}
@@ -45,36 +65,192 @@ aside b {white-space:pre-line; text-align:center}
 <nav><strong>계투정</strong><select aria-label="대금 종류" id="flute"><option value="정악">정악대금</option><option value="산조">산조대금</option></select>
 <button data-step="-12">−12</button><button data-step="-1">−1</button>
 <output></output><button data-step="1">+1</button><button data-step="12">+12</button>
-<button id="reset">원키</button><button id="print">PDF 저장 · 인쇄</button></nav>
-@PAGES@
+<button id="reset">원키</button><button id="undo" disabled>되돌리기</button>
+<button id="save">편집본 저장</button><button id="print">PDF 저장 · 인쇄</button></nav>
+<div id="hint" role="status">율명이나 쉼표를 눌러 편집하세요.</div>
+<main>@PAGES@</main>
+<dialog id="editor" aria-labelledby="heading">
+<form id="edit">
+<h2 id="heading">음표 편집</h2>
+<p id="location"></p>
+<div id="original" hidden><img alt="원본 오선보"><div></div></div>
+<div class="fields">
+<label>율명 · 실음<select id="pitch"></select></label>
+<label>길이 (박)<input type="number" id="beats" min="0.25" max="128" step="0.25" required></label>
+<label>가사<input id="lyric" maxlength="16" autocomplete="off"></label>
+</div>
+<p>길이를 바꾸면 뒤의 음이 함께 이동합니다. 반복된 음은 선택한 위치만 바뀝니다.</p>
+<div class="actions"><button type="button" id="cancel">취소</button><button type="submit">적용</button></div>
+</form>
+</dialog>
+<script type="application/json" id="state">@STATE@</script>
 <script>
+(() => {
 const tables = @TABLES@;
-const flute = document.querySelector('#flute');
-flute.value = '@FLUTE@';
-let shift = @SHIFT@;
+const $ = selector => document.querySelector(selector);
+const state = JSON.parse($('#state').textContent);
+const {events, source} = state;
+const flute = $('#flute');
+flute.value = state.instrument;
+let shift = state.shift;
+const historyStack = [];
+let selected;
+const editor = $('#editor');
+const main = $('main');
+const pitch = $('#pitch');
+const lyric = $('#lyric');
+const beats = $('#beats');
+
+function yul(midi) {
+  return tables[flute.value][midi + shift + 24];
+}
+
 function update(value) {
   shift = Math.min(24, Math.max(-24, value));
-  const name = flute.value;
   const key = (shift > 0 ? '+' : '') + shift + ' 반음';
-  document.querySelector('output').textContent = key;
+  $('output').textContent = key;
   document.querySelectorAll('.flute').forEach(el => el.textContent =
-    name + '대금\n林 ' + (name === '정악' ? 'B♭' : 'C♯'));
+    flute.value + '대금\n林 ' + (flute.value === '정악' ? 'B♭' : 'C♯'));
   document.querySelectorAll('.key').forEach(el => el.textContent = shift ? key : '원키');
   document.querySelectorAll('[data-note]').forEach(el => {
-    const text = tables[name][Number(el.dataset.note) + shift + 24];
+    const text = yul(Number(el.dataset.note));
     el.textContent = text;
     el.style.fontSize = text.length > 1 ? (!el.matches(':only-child') ? '6pt' : '10pt') : '';
   });
 }
+
+function element(parent, tag, text='') {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  parent.append(node);
+  return node;
+}
+
+function drawBeat(cell, slots, label) {
+  cell.replaceChildren();
+  if (label) element(cell, 'sup', label);
+  const split = slots && (slots[1] !== undefined || slots[2] !== undefined || slots[3] !== undefined);
+  for (const start of split ? [0, 2] : [0]) {
+    const half = element(cell, 'div');
+    const notes = element(half, 'div');
+    const words = element(half, 'small');
+    const count = slots?.[start+1] !== undefined ? 2 : 1;
+    for (let offset = start; offset < start+count; ++offset) {
+      const index = slots?.[offset];
+      const mark = element(notes, 'span');
+      const word = element(words, 'i');
+      if (index === undefined) continue;
+      if (index === -1) { mark.textContent = '－'; continue; }
+      const event = events[index];
+      if (event.pitch === null) mark.textContent = '△';
+      else mark.dataset.note = event.pitch;
+      mark.dataset.index = word.dataset.index = index;
+      mark.tabIndex = 0;
+      mark.setAttribute('role','button');
+      word.textContent = event.lyric;
+      if (event.lyric.length > 1) word.style.fontSize = Math.min(7,20/event.lyric.length)+'pt';
+    }
+  }
+}
+
+function redraw() {
+  const begin = state.pickup ? 64 - state.pickup*4 : 0;
+  let tick = begin;
+  const grid = [];
+  events.forEach((event, index) => {
+    const beat = Math.floor(tick/4);
+    (grid[beat] ??= [])[tick%4] = index;
+    tick += event.ticks;
+    if (event.pitch !== null && tick > (beat+1)*4) grid[beat+1] = [-1];
+  });
+  const pages = Math.ceil(tick/512);
+  while (main.childElementCount > pages) main.lastElementChild.remove();
+  while (main.childElementCount < pages) main.append(main.firstElementChild.cloneNode(true));
+  main.querySelectorAll('article').forEach((page, i) => {
+    page.querySelector('aside b:last-child').textContent = (i+1)+' / '+pages;
+  });
+  main.querySelectorAll('.beat').forEach((cell, i) => drawBeat(cell, grid[i], state.labels[i]));
+  const delta = (tick-begin-state.total)/4;
+  $('#hint').textContent = delta ? '원곡보다 '+Math.abs(delta)+'박 '+(delta>0?'길어졌습니다.':'짧아졌습니다.')+
+    ' 마디 경계를 확인하세요.' : '율명이나 쉼표를 눌러 편집하세요.';
+  $('#undo').disabled = !historyStack.length;
+  update(shift);
+}
+
+function editNote(index) {
+  selected = index;
+  const event = events[index];
+  let where = event.measure ? '원본 '+event.measure+'마디' : (index+1)+'번째 음';
+  if (source) {
+    const [key, position] = source.points[index];
+    const [page, system] = key.split('-');
+    where += ' · '+page+'쪽 '+system+'단';
+    $('#original').hidden = false;
+    $('#original img').src = 'data:image/png;base64,'+source.images[key];
+    $('#original div').style.left = position+'%';
+  }
+  $('#location').textContent = where+' · '+flute.value+'대금';
+  pitch.replaceChildren(new Option('△ 쉼표',''));
+  for (let note=0; note<=127; note++) {
+    const actual = note + shift;
+    const name = ['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'][(actual%12+12)%12];
+    pitch.add(new Option(yul(note)+'  ·  '+name+(Math.floor(actual/12)-1),note));
+  }
+  pitch.value = event.pitch ?? '';
+  beats.value = event.ticks/4;
+  lyric.value = event.lyric;
+  lyric.disabled = pitch.value === '';
+  editor.showModal();
+}
+
+main.onclick = e => {
+  const node = e.target.closest('[data-index]');
+  if (node) editNote(Number(node.dataset.index));
+};
+main.onkeydown = e => {
+  if (e.target.hasAttribute('data-index') && ['Enter',' '].includes(e.key)) {
+    e.preventDefault();
+    e.target.click();
+  }
+};
+pitch.onchange = () => { lyric.disabled = pitch.value === ''; };
+$('#cancel').onclick = () => editor.close();
+$('#edit').onsubmit = e => {
+  e.preventDefault();
+  const event = events[selected];
+  historyStack.push([selected, event]);
+  events[selected] = {...event, pitch:pitch.value === '' ? null : Number(pitch.value),
+    ticks:Number(beats.value)*4, lyric:lyric.disabled ? '' : lyric.value};
+  editor.close();
+  redraw();
+};
+$('#undo').onclick = () => {
+  const [index, event] = historyStack.pop();
+  events[index] = event;
+  redraw();
+};
 flute.onchange = () => update(shift);
 document.querySelectorAll('[data-step]').forEach(el =>
   el.onclick = () => update(shift + Number(el.dataset.step)));
-document.querySelector('#reset').onclick = () => update(0);
-document.querySelector('#print').onclick = () => window.print();
-document.querySelectorAll('i').forEach(el => {
-  if (el.textContent.length > 1) el.style.fontSize = Math.min(7, 20/el.textContent.length) + 'pt';
-});
-update(shift);
+$('#reset').onclick = () => update(0);
+$('#print').onclick = () => window.print();
+$('#save').onclick = () => {
+  state.instrument = flute.value;
+  state.shift = shift;
+  const copy = document.documentElement.cloneNode(true);
+  copy.querySelector('#state').textContent = JSON.stringify(state).replace(/</g, '\\u003c');
+  copy.querySelector('#original img').removeAttribute('src');
+  copy.querySelector('#pitch').replaceChildren();
+  copy.querySelector('body').classList.remove('ready');
+  const file = new Blob(['<!doctype html>\n',copy.outerHTML],{type:'text/html;charset=utf-8'});
+  const link = document.createElement('a');
+  link.download = $('h1').textContent + '_편집본.html';
+  link.href = URL.createObjectURL(file);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+};
+redraw();
 document.body.classList.add('ready');
+})();
 </script>
 </html>

@@ -1,5 +1,6 @@
 """디지털 PDF의 가사와 반복 구간을 읽고 연주 순서로 대금 정간보를 만든다."""
 import argparse
+import base64
 import re
 from pathlib import Path
 
@@ -109,6 +110,28 @@ def annotate(path, systems):
                     mark_repeats(system, glyphs, rects, words)
 
 
+def staff_images(path, systems, locations):
+    """반복 구간은 같은 오선 이미지를 공유하고 각 음의 가로 위치만 기록한다."""
+    images = {}
+    positions = {}
+    with pymupdf.open(path) as doc:
+        for system in systems:
+            page = doc[system["page"] - 1]
+            staff = system["staff"]
+            gap, top = staff["gap"], staff["top"]
+            clip = pymupdf.Rect(staff["left"], top-5*gap, staff["right"], top+9*gap) & page.rect
+            image = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), clip=clip, colorspace=pymupdf.csGRAY)
+            key = f"{system['page']}-{system['system']}"
+            images[key] = base64.b64encode(image.tobytes("png")).decode("ascii")
+            positions[key] = (clip.x0, clip.width, gap)
+    points = []
+    for page, number, x in locations:
+        key = f"{page}-{number}"
+        left, width, gap = positions[key]
+        points.append([key, round(100*(x+.7*gap-left)/width, 3)])
+    return dict(images=images, points=points)
+
+
 def generate(path, instrument="정악", shift=0, title=None, pdf=True):
     systems = extract(path)
     bars = [bar for s in systems for bar in s["measures"]]
@@ -120,10 +143,11 @@ def generate(path, instrument="정악", shift=0, title=None, pdf=True):
                 raise ValueError(f"{s['page']}쪽 {bar['number']}마디 번호와 박자를 확인하세요.")
     annotate(path, systems)
     order = play_order(bars)
-    book = save_workbook(path, systems, order)
+    locations = []
+    book = save_workbook(path, systems, order, locations)
     pickup = bars[0]["beats"] if bars[0]["rhythm"] == "pickup" else 0
     convert(book, instrument=instrument, shift=shift, title=title or path.stem,
-            pdf=pdf, pickup=pickup)
+            pdf=pdf, pickup=pickup, source=staff_images(path, systems, locations))
     print(f"{len(bars)}개 구간 → 연주 {len(order)-int(bool(pickup))}마디, 못갖춘마디 {pickup}박")
     return book
 
