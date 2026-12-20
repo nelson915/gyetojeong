@@ -53,3 +53,11 @@ python3 gyetojeong_file/gyetojeong.py song.xlsx --key -3 --instrument 산조 --s
 선택 열 `measure`에 각 음이나 쉼표가 시작하는 원본 마디 번호를 넣으면 정간 왼쪽 위에 표시됩니다. 도돌이표 구간은 연주 순서대로 행을 복사하고 원본 번호를 그대로 씁니다. 온마디 쉼은 4박짜리 쉼표로 입력합니다.
 
 율명과 기호에 쓰는 `gyetojeong_file/yul.otf`는 Noto Serif CJK KR의 일부 문자만 담은 글꼴입니다. HTML에 포함하므로 다른 기기에서도 율명을 표시할 수 있습니다. 배포 시 같은 폴더의 FONT-LICENSE.txt를 함께 보관하세요.
+
+## 디지털 악보 판독 1단계
+
+[개발 순서와 검증 기준](ROADMAP.md)
+
+`python3 -m gyetojeong_file.pdf_notes score.pdf`로 원본 옆에 `score.notes.json`을 만듭니다. 같은 이름의 결과는 덮어씁니다. 가로로 긴 벡터 오선과 OpusStd 글꼴을 사용하는 PDF에서, 왼쪽 세로줄로 연결된 각 단의 맨 위 오선을 대금 파트로 가정합니다. 지원하는 음자리표는 높은음자리표입니다.
+
+페이지와 단 번호, 음표 머리 기호와 위치(PDF 좌상단 기준 포인트), 조표와 임시표 적용 전 음이름(written)을 기록합니다. review는 오선 위치에서 벗어난 정도에 따른 확인 표시입니다. 빈 notes 배열은 인식한 음표가 없다는 뜻입니다. 스캔본, 다른 글꼴, 파트 순서 변경 및 음표 길이 판정은 지원하지 않습니다. 이 중간 결과는 아직 정간보 변환용 엑셀이 아닙니다.
