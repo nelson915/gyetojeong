@@ -9,7 +9,7 @@
 - `work`와 `main`에 푸시하거나 `main`을 대상으로 풀 리퀘스트를 열고 수정하면 Python 테스트와 Chromium 검증을 실행합니다.
 - `main`의 최신 커밋만 테스트를 통과한 빌드 결과를 GitHub Pages에 배포합니다. 테스트가 실패하면 기존 사이트를 유지합니다.
 - 수동 재실행은 Actions → Test and publish → Run workflow에서 브랜치를 선택하세요. 배포하려면 `main`을 선택합니다.
-- 저장소 Settings → Pages → Build and deployment → Source는 **GitHub Actions**로 설정합니다. 기존 `gh-pages` 브랜치는 이전 배포본을 보관합니다.
+- 배포는 GitHub Actions에서 Pages로 직접 진행합니다. 기존 브랜치 배포가 켜져 있다면 `gh-pages`에 직접 푸시해 자동 배포본을 덮어쓰지 않도록 주의하세요.
 
 ## 로컬 검증
 
