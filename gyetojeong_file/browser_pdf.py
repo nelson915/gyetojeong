@@ -86,7 +86,7 @@ def convert_pdf(reader, path, options):
             nonlocal photo
             raster = reader.raster(index)
             data = bytes(raster.pixels.to_py())
-            if options.get("ext") in (".jpg", ".jpeg", ".png"):
+            if options.get("ext") in (".jpg", ".jpeg", ".png", ".webp"):
                 photo = data, raster.width
             return data, raster.width, raster.scale
 

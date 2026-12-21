@@ -15,11 +15,11 @@ def process(data, settings, reader):
         return edited_score(data)
     options = json.loads(settings)
     ext = options["ext"]
-    if ext not in (".musicxml", ".xml", ".mxl", ".xlsx", ".pdf", ".jpg", ".jpeg", ".png"):
+    if ext not in (".musicxml", ".xml", ".mxl", ".xlsx", ".pdf", ".jpg", ".jpeg", ".png", ".webp"):
         raise ValueError("이미지, PDF, MusicXML 또는 엑셀 악보를 선택하세요.")
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / ("input" + ext)
-        if ext in (".pdf", ".jpg", ".jpeg", ".png"):
+        if ext in (".pdf", ".jpg", ".jpeg", ".png", ".webp"):
             from gyetojeong_file.browser_pdf import convert_pdf
             return convert_pdf(reader, path, options)
         path.write_bytes(data)
@@ -36,7 +36,9 @@ async function openImage(buffer) {
   const header = new Uint8Array(buffer);
   const jpeg = header[0]===255 && header[1]===216 && header[2]===255;
   const png = [137,80,78,71,13,10,26,10].every((byte,i)=>header[i]===byte);
-  if (!jpeg && !png) throw Error('ValueError: JPG 또는 PNG 이미지가 맞는지 확인해 주세요.');
+  const webp = String.fromCharCode(...header.subarray(0,4)) === 'RIFF' &&
+               String.fromCharCode(...header.subarray(8,12)) === 'WEBP';
+  if (!jpeg && !png && !webp) throw Error('ValueError: JPG, PNG 또는 WebP 이미지가 맞는지 확인해 주세요.');
   const bitmap = await createImageBitmap(new Blob([buffer]));
   try {
     const ratio = Math.min(3, 2400/bitmap.width, 3200/bitmap.height);
@@ -59,7 +61,7 @@ const engine = init();
 onmessage = async ({data:{buffer, options}}) => {
   let reader, py, result;
   const pdf = options?.ext === '.pdf';
-  const image = ['.jpg','.jpeg','.png'].includes(options?.ext);
+  const image = ['.jpg','.jpeg','.png','.webp'].includes(options?.ext);
   try {
     py = await engine;
     if (image) {
@@ -77,7 +79,7 @@ onmessage = async ({data:{buffer, options}}) => {
     postMessage({bytes},[bytes.buffer]);
   } catch (err) {
     const reason = err.message.match(/ValueError: (.+)/);
-    const fallback = image ? '이미지를 읽지 못했어요. 선명한 JPG 또는 PNG로 다시 시도하세요.' : pdf ? 'PDF를 읽지 못했어요. SMuFL·OpusStd·Maestro 등으로 만든 디지털 악보와 네트워크 연결을 확인해 주세요.'
+    const fallback = image ? '이미지를 읽지 못했어요. 선명한 JPG, PNG 또는 WebP로 다시 시도하세요.' : pdf ? 'PDF를 읽지 못했어요. SMuFL·OpusStd·Maestro 등으로 만든 디지털 악보와 네트워크 연결을 확인해 주세요.'
                          : '악보를 열 수 없습니다. 파일 형식과 네트워크 연결을 확인해 주세요.';
     const detail=reason?.[1];
     postMessage({error:pdf && detail?.includes('벡터 오선') ?

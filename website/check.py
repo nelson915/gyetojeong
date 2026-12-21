@@ -1,4 +1,5 @@
 """Exercise the built site under a repository subpath without an application server."""
+import base64
 import json
 import shutil
 import sys
@@ -183,10 +184,21 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     editor.locator('#home').click()
     page.wait_for_selector('iframe', state='detached')
     page.set_viewport_size({'width': 390, 'height': 844})
-    for suffix in ('jpg', 'jpeg', 'png'):
-        mime = 'image/png' if suffix == 'png' else 'image/jpeg'
+    webp = page.evaluate('''async png => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,' + png;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width;
+        canvas.height = image.height;
+        canvas.getContext('2d').drawImage(image, 0, 0);
+        return canvas.toDataURL('image/webp', .95).split(',')[1];
+    }''', base64.b64encode(piano_picture('png')).decode())
+    for suffix in ('jpg', 'jpeg', 'png', 'webp'):
+        mime = 'image/jpeg' if suffix in ('jpg', 'jpeg') else 'image/'+suffix
+        picture = base64.b64decode(webp) if suffix == 'webp' else piano_picture(suffix)
         page.set_input_files('#file', dict(name='piano.'+suffix, mimeType=mime,
-                                           buffer=piano_picture(suffix)))
+                                           buffer=picture))
         assert page.is_visible('#pixelDetails') and page.is_disabled('[name=mode]')
         assert page.input_value('[name=imageMeter]') == '4/4'
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')

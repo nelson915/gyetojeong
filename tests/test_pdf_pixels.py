@@ -105,6 +105,21 @@ class PixelReader(unittest.TestCase):
             self.assertEqual([(n["midi"], n["beats"]) for n in system["notes"]],
                              [(74, 1), (71, 1), (76, 1), (72, 1), (79, 2), (76, 2)])
 
+    def test_faded_lines_and_split_tie(self):
+        with pymupdf.open() as doc:
+            page = doc.new_page(width=360, height=300)
+            for top, x in [(70, 305), (210, 75)]:
+                for y in range(top, top+41, 10):
+                    page.draw_line((20, y), (340, y), width=1, color=(.74,)*3)
+                page.draw_oval((x, top+5, x+12, top+15), width=2)
+                page.draw_line((x, top+10), (x, top+45))
+            for x, y in [(315, 80), (56, 220)]:
+                page.draw_bezier((x, y-7), (x+7, y-15), (x+18, y-15), (x+25, y-7), width=1.6)
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(3, 3), colorspace=pymupdf.csGRAY)
+        first, second = read_page(pix.samples, pix.width, 1, 1, 1, "2/4", 0)
+        self.assertTrue(first["notes"][0]["tie_out"])
+        self.assertTrue(second["notes"][0]["tie_in"])
+
     def test_piano_layout(self):
         for connected, mode in [(True, "auto"), (False, "upper")]:
             pix = pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.Pixmap(piano_picture("png", connected)))

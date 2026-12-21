@@ -1,6 +1,6 @@
 # 계투정 공개판
 
-[GitHub Pages](https://nelson915.github.io/gyetojeong/)에서 검증을 통과한 `main`의 빌드 결과를 제공합니다. 직접 올린 파일은 Web Worker의 Pyodide 가상 파일 시스템에서 처리합니다. Python 서버 없이 정간보와 HWPX를 생성합니다. 디지털 PDF를 선택하면 [MuPDF.js 1.28.6](https://github.com/ArtifexSoftware/mupdf/tree/1.28.6)와 [PDF 판독기](pdf-reader.js)를 브라우저에서 불러옵니다. 배포 시 MuPDF의 AGPLv3 라이선스와 소스 링크를 사용 안내에 포함합니다. JPG·JPEG·PNG는 브라우저에서 흰 배경의 회색조 이미지로 변환해 그림 판독기로 읽습니다. 복잡한 스캔 악보는 설치판을 권장합니다.
+[GitHub Pages](https://nelson915.github.io/gyetojeong/)에서 검증을 통과한 `main`의 빌드 결과를 제공합니다. 직접 올린 파일은 Web Worker의 Pyodide 가상 파일 시스템에서 처리합니다. Python 서버 없이 정간보와 HWPX를 생성합니다. 디지털 PDF를 선택하면 [MuPDF.js 1.28.6](https://github.com/ArtifexSoftware/mupdf/tree/1.28.6)와 [PDF 판독기](pdf-reader.js)를 브라우저에서 불러옵니다. 배포 시 MuPDF의 AGPLv3 라이선스와 소스 링크를 사용 안내에 포함합니다. JPG·JPEG·PNG·WebP는 브라우저에서 흰 배경의 회색조 이미지로 변환해 그림 판독기로 읽습니다. 복잡한 스캔 악보는 설치판을 권장합니다.
 
 ## 자동 테스트와 배포
 

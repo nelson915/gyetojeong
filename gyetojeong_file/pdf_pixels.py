@@ -85,7 +85,7 @@ def verticals(rows, staff):
             yield (left+right)/2, a, b
 
 
-def read_marks(rows, staff):
+def read_marks(rows, staff, stem_rows=None):
     g, top = staff.gap, staff.top
     bars, notes = [staff.left], []
 
@@ -132,8 +132,8 @@ def read_marks(rows, staff):
                     return x-.8*g, y, 4
         return None
 
-    for x, a, b in verticals(rows, staff):
-        if x < staff.left+3*g or (x < staff.left+5.25*g and abs(a-top) < .2*g and abs(b-top-4*g) < .2*g):
+    for x, a, b in verticals(stem_rows or rows, staff):
+        if x < staff.left+3.3*g or (x < staff.left+6.25*g and abs(a-top) < .25*g and abs(b-top-4*g) < .25*g):
             continue
         if (top-.65*g < a < top+.2*g and b >= top+3.8*g
                 and (b > top+7*g or (b < top+4.2*g and
@@ -176,6 +176,9 @@ def read_marks(rows, staff):
         beam = any(density(x+d*.55*g, tip-side*.22*g, .72, .36) > .58
                    for d in (-1, 1))
         flag = any(density(x+.58*g, tip-side*d*g, .36, .55) > .43 for d in (.85, 1.25, 1.65))
+        if not flag:
+            flag = (density(x+.35*g, tip-side*.85*g, .3, .45) > .5
+                    and density(x+.75*g, tip-side*1.25*g, .3, .45) > .5)
         beats = 2 if hollow else .5 if beam or flag else 1
         dot_y = cy-.5*g if abs((cy-top)/g-round((cy-top)/g)) < .1 else cy
         def isolated_dot(dx):
@@ -205,7 +208,7 @@ def read_marks(rows, staff):
 def tie_arc(rows, staff, left, right, y):
     """Look for a thin arc between two equal pitches, ignoring staff lines."""
     g = staff.gap
-    if not 1.8*g < right-left < 12*g:
+    if not 1.8*g < right-left < 18*g:
         return False
     for direction in (-1, 1):
         samples = []
@@ -235,13 +238,24 @@ def tie_arc(rows, staff, left, right, y):
 def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
     if meter not in ('2/4', '3/4', '4/4') or not -7 <= key <= 7:
         raise ValueError('그림 판독의 박자와 조표를 확인하세요.')
-    ink = pixels.translate(INK)
-    rows = [ink[i:i+width] for i in range(0, len(ink), width)]
+    def raster(threshold):
+        ink = pixels.translate(threshold)
+        return [ink[i:i+width] for i in range(0, len(ink), width)]
+
+    rows = raster(INK)
+    stem_rows = None
+    staff_rows = rows
+    # Compression can fade thin lines while the noteheads remain dark.
+    # Separate line detection from note density to preserve hollow heads.
+    if not any(staves(rows)):
+        staff_rows = raster(bytes(int(i < 210) for i in range(256)))
+        stem_rows = raster(bytes(int(i < 200) for i in range(256)))
     systems = []
-    for number, staff in enumerate(melody_staves(rows, mode), 1):
+    previous_staff = None
+    for number, staff in enumerate(melody_staves(staff_rows, mode), 1):
         if number > 40:
             raise ValueError('그림 판독은 한 쪽에 40단까지 지원합니다.')
-        bounds, marks = read_marks(rows, staff)
+        bounds, marks = read_marks(rows, staff, stem_rows)
         notes, measures = [], []
         for left, right in zip(bounds, bounds[1:]):
             bar = dict(number=first, left=left/scale, right=right/scale, review=False)
@@ -267,6 +281,18 @@ def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
             if a["midi"] == b["midi"] and tie_arc(rows, staff, a["x"]*scale+.6*staff.gap,
                                                    b["x"]*scale+.6*staff.gap, a["y"]*scale):
                 a["tie_out"] = b["tie_in"] = True
+        # A tie split at a system break has an arc at both margins.
+        if previous_staff and systems[-1]['notes'] and notes:
+            a, b = systems[-1]['notes'][-1], notes[0]
+            end = previous_staff.right
+            start = b['x']*scale + .6*staff.gap
+            if (a['midi'] == b['midi']
+                    and end - a['x']*scale < 7*previous_staff.gap
+                    and start - staff.left < 9*staff.gap
+                    and tie_arc(rows, previous_staff, end-2.5*previous_staff.gap, end, a['y']*scale)
+                    and tie_arc(rows, staff, start-2.5*staff.gap, start, b['y']*scale)):
+                a['tie_out'] = b['tie_in'] = True
+        previous_staff = staff
         original = Staff(staff.left/scale, staff.right/scale, staff.top/scale, staff.gap/scale)
         systems.append(dict(page=page, system=number, staff=asdict(original), key=key,
                             meter=meter, measures=measures, notes=notes, rests=[]))
