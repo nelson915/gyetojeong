@@ -1,10 +1,11 @@
-"""OpusStd·Maestro 디지털 악보의 최상단 높은음자리표에서 음높이와 리듬을 판독한다."""
+"""디지털 악보의 최상단 높은음자리표에서 음높이와 리듬을 판독한다."""
 import argparse
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 
+from gyetojeong_file.pdf_symbols import symbols_from_spans
 from gyetojeong_file.pdf_rhythm import connect, read_system, save_workbook, timeline
 
 
@@ -17,9 +18,25 @@ class Staff:
     accompaniment: bool = False
 
 
-def detect_staves(rects, width):
-    lines = sorted((r for r in rects if r.width > width * .45 and r.height < 1),
-                   key=lambda r: r.y0)
+def staff_lines(rects):
+    """Join staff segments emitted separately for each measure by MuseScore."""
+    segments = sorted((r for r in rects if r.width > 5 and r.height < 1),
+                      key=lambda r: (r.y0, r.x0))
+    lines = []
+    for r in segments:
+        if lines and abs(r.y0-lines[-1].y0) < .1 and abs(r.x0-lines[-1].x1) < 1:
+            prev = lines[-1]
+            lines[-1] = type(r)(prev.x0, prev.y0, r.x1, r.y1)
+        else:
+            lines.append(r)
+    return lines
+
+
+def detect_staves(rects, width, glyphs=()):
+    # A short last system can occupy a small fraction of the page.
+    clefs = [(x, y) for x, y, c in glyphs if c in ("&", "?")]
+    lines = [r for r in staff_lines(rects) if r.width > width * .45 or
+             any(r.x0 <= x < r.x1 and abs(y-r.y0) < r.width/2 for x, y in clefs)]
     connectors = [r for r in rects if r.width < 2 and r.height > 0]
     i = 0
     while i + 4 < len(lines):
@@ -32,10 +49,15 @@ def detect_staves(rects, width):
                            for j, r in enumerate(group)):
             i += 1
             continue
+        if first.width <= width*.45 and not any(
+                first.x0 <= x < first.x0+4*gap and first.y0 <= y <= first.y0+4*gap
+                for x, y in clefs):
+            i += 1
+            continue
         i += 5
         # 왼쪽 세로줄이 이 오선보다 위에서 시작하면 같은 단의 반주다.
         joined = any(abs(r.x0 - first.x0) < gap and r.y0 < first.y0 - gap
-               and r.y1 >= group[-1].y0 - gap / 2 for r in connectors)
+               and r.y1 >= first.y0 - gap / 2 for r in connectors)
         yield Staff(first.x0, first.x1, first.y0, gap, joined)
 
 
@@ -44,21 +66,6 @@ def page_spans(page):
     blocks = page.get_text("rawdict", flags=pymupdf.TEXTFLAGS_RAWDICT &
                            ~pymupdf.TEXT_PRESERVE_IMAGES)["blocks"]
     return [s for block in blocks for line in block.get("lines", []) for s in line["spans"]]
-
-
-MUSIC_FONTS = {"OpusStd", "OpusSpecialStd", "Maestro"}
-MAESTRO_MARKS = {"\uf0ee": "Ó", ".": "™"}
-
-
-def symbols_from_spans(spans):
-    for span in spans:
-        font = span["font"].split("+")[-1]
-        if font in MUSIC_FONTS:
-            for char in span["chars"]:
-                symbol = char["c"]
-                if font == "Maestro":
-                    symbol = MAESTRO_MARKS.get(symbol, symbol)
-                yield (*char["origin"], symbol)
 
 
 def symbols(page):
@@ -75,7 +82,7 @@ def note_heads(staff, glyphs, staves=()):
     # 높은음자리표 아래 첫 줄은 E4. 반 칸마다 한 음계씩 이동한다.
     bottom = staff.top + 4 * staff.gap
     for x, y, symbol in sorted(glyphs):
-        if symbol not in "œ˙w" or not staff.left <= x <= staff.right:
+        if symbol not in ("œ", "˙", "w") or not staff.left <= x <= staff.right:
             continue
         # 덧줄에 놓인 반주 음이 위 성부의 낮은 음으로 중복 집계되지 않도록 한다.
         if staves and nearest_staff(staves, y) != staff:
@@ -108,6 +115,9 @@ def header(staff, glyphs, meter):
             break
         key += SIGNS[c]
         end = x
+    for x, row, c in marks:
+        if c == "common" and abs(row-4) < .5 and x > end:
+            return key, "4/4", x
     digits = [(x, row, c) for x, row, c in marks if x > end and c.isdecimal()]
     if digits:
         parts = ["".join(c for _, row, c in digits if abs(row-r) < .25) for r in (2, 6)]
@@ -121,8 +131,8 @@ def boundaries(staff, rects, start):
     gap = staff.gap
     # 음표 기둥을 제외하고 겹세로줄과 도돌이표의 선을 하나로 묶는다.
     bars = sorted(r.x0 for r in rects if r.width < .5*gap
-                  and abs(r.y0-staff.top) < .05*gap
-                  and abs(r.y1-staff.top-4*gap) < .05*gap
+                  and abs(r.y0-staff.top) < .08*gap
+                  and abs(r.y1-staff.top-4*gap) < .08*gap
                   and start + 3*gap < r.x0 < staff.right-1.5*gap)
     result = [staff.left]
     for x in bars:
@@ -179,10 +189,22 @@ def assign_pitches(notes, signs, key, curves, gap):
         previous = n
 
 
+def page_drawings(page):
+    """Split independent stroked lines packed into one PDF path."""
+    import pymupdf
+    for drawing in page.get_drawings():
+        items = drawing["items"]
+        if drawing["type"] == "s" and len(items) > 1 and all(i[0] == "l" for i in items):
+            for item in items:
+                yield dict(type="s", items=[item], rect=pymupdf.Rect(item[1], item[2]).normalize())
+        else:
+            yield drawing
+
+
 def extract(path):
     import pymupdf
     with pymupdf.open(path) as doc:
-        return extract_pages((page.rect.width, page.get_drawings(), page.get_text("words"),
+        return extract_pages((page.rect.width, list(page_drawings(page)), page.get_text("words"),
                               page_spans(page)) for page in doc)
 
 
@@ -194,8 +216,8 @@ def extract_pages(pages, on_system=None):
     for page_number, (width, drawings, words, spans) in enumerate(pages, 1):
         rects = [d["rect"] for d in drawings]
         curves = [d["rect"] for d in drawings if any(i[0] == "c" for i in d["items"])]
-        staves = list(detect_staves(rects, width))
         glyphs = list(symbols_from_spans(spans))
+        staves = list(detect_staves(rects, width, glyphs))
         melody = [s for s in staves if not s.accompaniment]
         if not melody:
             raise ValueError(f"{page_number}쪽에서 벡터 오선을 찾지 못했습니다.")
@@ -203,7 +225,10 @@ def extract_pages(pages, on_system=None):
             if not any(c == "&" and abs(y - staff.top - 3*staff.gap) < staff.gap/2
                        and staff.left <= x < staff.left + 4*staff.gap
                        for x, y, c in glyphs):
-                raise ValueError(f"{page_number}쪽 {number}단에서 높은음자리표를 읽지 못했습니다. OpusStd·Maestro 악보인지 확인하세요.")
+                names = sorted({s["font"].split("+")[-1][:40] for s in spans})
+                hint = ", ".join(names[:4]) or "문자 정보 없음"
+                raise ValueError(f"{page_number}쪽 {number}단에서 높은음자리표를 읽지 못했습니다. "
+                                 f"감지 글꼴 {hint}. MusicXML 또는 설치판 스캔 인식을 이용하세요.")
             key, meter, end = header(staff, glyphs, meter)
             bounds = boundaries(staff, rects, end)
             labels = printed_numbers(staff, bounds, words)

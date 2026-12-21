@@ -1,8 +1,8 @@
-"""Opus·Maestro 단선율의 길이와 붙임줄을 판독한다. 4분음표를 1로 센다."""
+"""디지털 악보에서 단선율의 길이와 붙임줄을 판독한다. 4분음표를 1로 센다."""
 from math import isclose
 
-RESTS = {"∑": 4, "Ó": 2, "Œ": 1, "‰": .5, "≈": .25}
-FLAGS = {"j": 1, "J": 1, "k": 2, "K": 2}
+RESTS = {"∑": 4, "Ó": 2, "Œ": 1, "‰": .5, "≈": .25, "𝅀": .125}
+FLAGS = {"j": 1, "J": 1, "k": 2, "K": 2, "l": 3, "L": 3}
 
 
 def capacity(meter):
@@ -122,12 +122,13 @@ def read_system(system, drawings, glyphs, words=()):
             continue
         if d["type"] == "s" and r.width < .1*g and 1.8*g < r.height < 8*g:
             stems.append(r)
-        if (d["type"] == "f" and r.width > .8*g and r.height >= .35*g
+        if (d["type"] == "f" and r.width > .8*g and .35*g <= r.height < 6*g
                 and all(item[0] in ("l", "re") for item in d["items"])):
             beams.append(r)
     marks = [(x, y, c) for x, y, c in glyphs if top-4*g < y < top+8*g]
     # 반주나 다음 단에 속한 기호는 실제 오선 가까이 있는 것만 사용한다.
     rests = []
+    words = list(words) + [(x, y, x+g, y, "3") for x, y, c in marks if c == "triplet"]
     for x, y, c in marks:
         if c not in RESTS or abs(y-top-2*g) > 1.6*g:
             continue

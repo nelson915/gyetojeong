@@ -37,6 +37,15 @@ def sample_pdf(font_name="OpusStd"):
             page.insert_text((x, y), c, fontsize=12)
         font = page.get_fonts()[0][0]
         doc.xref_set_key(font, 'BaseFont', '/' + font_name)
+        if font_name == 'OpaqueSubset':
+            # Only the PDF's ToUnicode map identifies these SMuFL symbols.
+            cmap = doc.get_new_xref()
+            doc.update_object(cmap, '<<>>')
+            doc.update_stream(cmap, b'''begincmap
+1 begincodespacerange <00> <FF> endcodespacerange
+3 beginbfchar <26> <E050> <34> <E084> <77> <E0A2> endbfchar
+endcmap''')
+            doc.xref_set_key(font, 'ToUnicode', f'{cmap} 0 R')
         if font_name == "Maestro":
             page.insert_text((127, 151), '3', fontname='tiro', fontsize=10)
         return doc.tobytes()
@@ -88,16 +97,17 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     page.click('#submit')
     page.wait_for_function("document.querySelector('#submit').disabled === false")
     assert '오선' in page.inner_text('#status'), page.inner_text('#status')
-    page.set_input_files('#file', dict(name='note.pdf', mimeType='application/pdf',
-                                       buffer=sample_pdf()))
-    page.click('#submit')
-    page.wait_for_function("document.querySelector('#submit').disabled === false")
-    assert not page.inner_text('#status'), page.inner_text('#status')
-    state = json.loads(editor.locator('#state').text_content())
-    assert [(n['pitch'], n['ticks']) for n in state['events']] == [(64, 16)]
-    assert state['source']['images']['1-1'].startswith('iVBOR')
-    editor.locator('#home').click()
-    page.wait_for_selector('iframe', state='detached')
+    for font in ('OpusStd', 'OpaqueSubset'):
+        page.set_input_files('#file', dict(name='note.pdf', mimeType='application/pdf',
+                                           buffer=sample_pdf(font)))
+        page.click('#submit')
+        page.wait_for_function("document.querySelector('#submit').disabled === false")
+        assert not page.inner_text('#status'), page.inner_text('#status')
+        state = json.loads(editor.locator('#state').text_content())
+        assert [(n['pitch'], n['ticks']) for n in state['events']] == [(64, 16)]
+        assert state['source']['images']['1-1'].startswith('iVBOR')
+        editor.locator('#home').click()
+        page.wait_for_selector('iframe', state='detached')
     page.set_input_files('#file', dict(name='triplet.pdf', mimeType='application/pdf',
                                        buffer=sample_pdf('Maestro')))
     page.click('#submit')

@@ -8,7 +8,8 @@ from pathlib import Path
 from gyetojeong_file.repeats import play_order
 
 from gyetojeong_file.gyetojeong import BASE, METERS, convert
-from gyetojeong_file.pdf_notes import MUSIC_FONTS, extract, symbols, page_spans
+from gyetojeong_file.pdf_notes import extract, symbols, page_spans, page_drawings
+from gyetojeong_file.pdf_symbols import music_span
 from gyetojeong_file.pdf_rhythm import save_workbook
 
 
@@ -17,7 +18,7 @@ def lyric_tokens(spans, staff):
     gap = staff["gap"]
     bottom = staff["top"] + 4*gap
     for span in spans:
-        if span["font"].split("+")[-1] in MUSIC_FONTS or not 1.5*gap < span["origin"][1]-bottom < 5*gap:
+        if music_span(span) or not 1.5*gap < span["origin"][1]-bottom < 5*gap:
             continue
         chars = span["chars"]
         text = "".join(c["c"] for c in chars)
@@ -53,8 +54,11 @@ def mark_repeats(system, glyphs, rects, words):
     top, gap = staff["top"], staff["gap"]
     bars = system["measures"]
     dots = [(x, (y-top)/gap) for x, y, c in glyphs if c == "™"]
-    lines = [r.x0 for r in rects if r.width < .5*gap and abs(r.y0-top) < .05*gap
-             and abs(r.y1-top-4*gap) < .05*gap]
+    for x, y, c in glyphs:
+        if c == "repeatDots" and abs(y-top-2*gap) < .5*gap:
+            dots.extend([(x, 1.5), (x, 2.5)])
+    lines = [r.x0 for r in rects if r.width < .5*gap and abs(r.y0-top) < .08*gap
+             and abs(r.y1-top-4*gap) < .08*gap]
     for x, row in dots:
         if abs(row-1.5) > .12 or not any(abs(x-u) < .12*gap and abs(v-2.5) < .12
                                          for u, v in dots):
@@ -83,7 +87,7 @@ def annotate(path, systems):
     with pymupdf.open(path) as doc:
         for page in doc:
             spans = page_spans(page)
-            rects = [d["rect"] for d in page.get_drawings()]
+            rects = [d["rect"] for d in page_drawings(page)]
             glyphs, words = list(symbols(page)), page.get_text("words")
             for system in systems:
                 if system["page"] == page.number+1:

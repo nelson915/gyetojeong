@@ -50,7 +50,7 @@ onmessage = async ({data:{buffer, options}}) => {
     postMessage({bytes},[bytes.buffer]);
   } catch (err) {
     const reason = err.message.match(/ValueError: (.+)/);
-    const fallback = pdf ? 'PDF를 읽지 못했어요. OpusStd·Maestro 디지털 악보와 네트워크 연결을 확인해 주세요.'
+    const fallback = pdf ? 'PDF를 읽지 못했어요. SMuFL·OpusStd·Maestro 등으로 만든 디지털 악보와 네트워크 연결을 확인해 주세요.'
                          : '악보를 열 수 없습니다. 파일 형식과 네트워크 연결을 확인해 주세요.';
     const detail=reason?.[1];
     postMessage({error:pdf && detail?.includes('벡터 오선') ?

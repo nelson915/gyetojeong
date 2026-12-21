@@ -29,7 +29,7 @@ with tarfile.open(RUNTIME / "mupdf-1.28.6.tgz") as archive:
 shutil.copy(HERE / "pdf-reader.js", OUT)
 
 with ZipFile(OUT / "engine.zip", "w", ZIP_DEFLATED) as bundle:
-    for name in ("browser_pdf.py", "pdf_notes.py", "pdf_rhythm.py", "pdf_score.py",
+    for name in ("browser_pdf.py", "pdf_symbols.py", "pdf_notes.py", "pdf_rhythm.py", "pdf_score.py",
                  "web.py", "gyetojeong.py", "musicxml.py", "repeats.py", "hwpx_export.py",
                  "blank.hwpx", "BLANK-LICENSE.txt", "FONT-LICENSE.txt", "score.html",
                  "practice.js", "fingering.js", "yul.otf"):

@@ -13,11 +13,25 @@ function drawings(page) {
       x0=Math.min(x0,u); x1=Math.max(x1,u);
       y0=Math.min(y0,v); y1=Math.max(y1,v);
     }
+    const lines=[];
+    let last;
     path.walk({
-      moveTo:point, lineTo:point,
+      moveTo(x,y) { point(x,y); last=[a*x+c*y+e,b*x+d*y+f]; },
+      lineTo(x,y) {
+        point(x,y);
+        const next=[a*x+c*y+e,b*x+d*y+f];
+        if (type==='s' && last) {
+          if (items.length+lines.length>=50000) throw Error('complex page');
+          lines.push([type,false,Math.min(last[0],next[0]),Math.min(last[1],next[1]),
+                      Math.max(last[0],next[0]),Math.max(last[1],next[1])]);
+        }
+        last=next;
+      },
       curveTo(x,y,u,v,s,t) { curve=true; point(x,y); point(u,v); point(s,t); }
     });
-    if (x0 <= x1) items.push([type,curve,x0,y0,x1,y1]);
+    if (!curve && lines.length>1) {
+      for (const line of lines) items.push(line);
+    } else if (x0 <= x1) items.push([type,curve,x0,y0,x1,y1]);
   }
   const device = new mu.Device({
     fillPath(path, evenOdd, matrix) { collect(path,matrix,'f'); },
