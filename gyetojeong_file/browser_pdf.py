@@ -91,7 +91,7 @@ def convert_pdf(reader, path, options):
     else:
         systems = read_pdf(lambda: extract_pages(pages(reader), capture), raster_score,
                            options.get("pdfDraft") == "auto")
-    book = assemble(path, systems, lambda points: source_points(images, positions, points),
+    book = assemble(path, systems, lambda points: source_points(images, positions, points, systems),
                     options["instrument"], int(options["shift"]), options["title"],
                     draft=options.get("pdfDraft") == "1", auto=options.get("pdfDraft") == "auto")
     return book.with_name(book.stem + "_정간보.html").read_bytes()

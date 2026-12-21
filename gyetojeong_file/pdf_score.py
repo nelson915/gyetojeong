@@ -118,17 +118,30 @@ def staff_images(path, systems, locations):
             image = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), clip=clip, colorspace=pymupdf.csGRAY)
             key = f"{system['page']}-{system['system']}"
             images[key] = base64.b64encode(image.tobytes("png")).decode("ascii")
-            positions[key] = (clip.x0, clip.width, gap)
-    return source_points(images, positions, locations)
+            positions[key] = (image.x/2, image.width/2, gap, (top-image.y/2)*2/image.height,
+                              gap*2/image.height)
+    return source_points(images, positions, locations, systems)
 
 
-def source_points(images, positions, locations):
+def source_points(images, positions, locations, systems=()):
     points = []
     for page, number, x in locations:
         key = f"{page}-{number}"
-        left, width, gap = positions[key]
+        left, width, gap = positions[key][:3]
         points.append([key, round(100*(x+.7*gap-left)/width, 3)])
-    return dict(images=images, points=points)
+    source = dict(images=images, points=points)
+    for system in systems:
+        for bar in system["measures"]:
+            if "unread" not in bar:
+                continue
+            key = f"{system['page']}-{system['system']}"
+            left, width, _, *vertical = positions[key]
+            # Browser and leveled crops pad five staff gaps above and below.
+            top, gap = vertical or (5/14, 1/14)
+            source.setdefault("repair", {})[str(bar["number"])] = dict(
+                left=max(0, (bar["left"]-left)/width), right=min(1, (bar["right"]-left)/width),
+                top=top, gap=gap, key=system["key"])
+    return source
 
 
 def needs_piano_draft(systems):

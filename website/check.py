@@ -142,13 +142,51 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     assert '5.5박' in editor.locator('#reason').inner_text()
     editor.locator('#pitch').select_option('67')
     editor.locator('#beats').fill('1')
-    editor.locator('#edit button[type=submit]').click()
+    editor.locator('#apply').click()
     assert editor.locator('span[data-index]').count() == 6
     editor.locator('[data-missing]').click()
     assert editor.locator('#beats').input_value() == '3'
     editor.locator('#cancel').click()
     editor.locator('#undo').click()
     assert editor.locator('span[data-index]').count() == 5
+    page.set_viewport_size({'width': 390, 'height': 840})
+    editor.locator('[data-missing]').click()
+    assert editor.locator('#editor').evaluate('el=>el.scrollWidth<=el.clientWidth')
+    assert editor.locator('#zoom').get_attribute('aria-pressed') == 'true'
+    editor.locator('#zoom').click()
+    assert editor.locator('#zoom').get_attribute('aria-pressed') == 'false'
+    editor.locator('#zoom').click()
+    img = editor.locator('#original img')
+    img.evaluate('img=>img.decode()')
+    box = img.bounding_box()
+    page.mouse.click(box['x'] + box['width']*.11, box['y'] + box['height']*8/14)
+    assert editor.locator('#pitch').input_value() == '67'
+    editor.locator('#higher').click()
+    assert editor.locator('#pitch').input_value() == '68'
+    editor.locator('#durations').get_by_text('1', exact=True).click()
+    assert '3박 남음' in editor.locator('#balance').inner_text()
+    editor.locator('#continue').click()
+    assert '3박' in editor.locator('#barNotes').inner_text()
+    editor.locator('#backNote').click()
+    assert editor.locator('#beats').input_value() == '4'
+    editor.locator('#pitch').select_option('67')
+    editor.locator('#beats').fill('1/3')
+    editor.locator('#continue').click()
+    assert editor.locator('#beats').input_value() == '1/3'
+    editor.locator('#rest').click()
+    editor.locator('#beats').fill('11/3')
+    editor.locator('#apply').click()
+    assert not editor.locator('[data-missing]').count()
+    with page.expect_download() as saved:
+        editor.locator('#save').click()
+    restored = browser.new_page()
+    restored.set_content(saved.value.path().read_text(encoding='utf-8'))
+    state = json.loads(restored.locator('#state').text_content())
+    assert len(state['events']) == len(state['source']['points']) == 6
+    assert sum(round(e['ticks']*6) for e in state['events'][:2]) == 96
+    assert not restored.locator('[data-missing]').count()
+    restored.close()
+    page.set_viewport_size({'width': 1366, 'height': 900})
     editor.locator('#home').click()
     page.wait_for_selector('iframe', state='detached')
     for font in ('OpusStd', 'OpaqueSubset'):

@@ -53,6 +53,40 @@ dialog p {color:#476560; font-size:13px}
 #original {position:relative; margin:18px 0; border:1px solid #ccd7d3}
 #original img {width:100%; display:block}
 #original div {position:absolute; inset:0 auto 0 0; transform:translateX(-50%); width:1.6%; background:#ffac2180; border-bottom:3px solid #ba5900}
+#editor.repair {width:min(1040px,96vw)}
+#editor.repair .compare {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px}
+.compare > div {min-width:0}
+#original {overflow:hidden}
+#original div {pointer-events:none}
+.repair #original {margin:10px 0;border-radius:8px}
+.repair #original img {cursor:crosshair}
+.repair #original div {width:3px;background:#c46116}
+.repair #original div[hidden] {display:none}
+.repair .fields {gap:8px;grid-template-columns:1.6fr 1fr 1fr}
+.repair #fingers {margin:10px 0}
+.repair .actions {flex-wrap:wrap;margin-top:10px}
+.repair .actions button {padding:10px 14px}
+#pitchTools button,#repairTools button,#durations button {background:#edf4f1;margin:2px;padding:8px 11px}
+#repairTools button:hover,#durations button:hover {background:#d3e7df}
+#durations {margin-top:6px}
+#durations button[aria-pressed=true] {background:#163b35;color:white}
+#repairTools p {margin:6px 0}
+#barNotes:not([hidden]) {display:flex;flex-wrap:wrap;gap:4px;margin-top:10px}
+#barNotes span {font:16px Yul,sans-serif;border:1px solid #b4c7c1;padding:6px;border-radius:5px}
+#barNotes small {display:block;font:12px sans-serif;margin-top:3px}
+#barNotes span:last-child {background:#fff2df;border:1px dashed #bd641c}
+#balance {font-size:14px;font-weight:600;margin:8px 0}
+#balance.over {color:#aa2415}
+#edit #continue {background:#163b35;color:white}
+.repair #edit #apply {background:#e8f1ee;color:#163b35}
+@media screen and (max-width:820px) {
+ #editor.repair .compare {display:block}
+ .repair #original {max-height:32vh;overflow-y:auto}
+ .repair #location,.repair #reason {margin:6px 0}
+ .repair #listen {margin-left:0}
+ .repair .actions button {padding:9px}
+ .repair h2 {font-size:18px}
+}
 #analysis {max-width:194mm; margin:12px auto; padding:12px 16px; background:white; border-radius:8px}
 #analysis summary {cursor:pointer; font-weight:600; line-height:1.7}
 #analysis details {padding:5px 0; border-bottom:1px solid #dce5df}
@@ -132,18 +166,35 @@ dialog p {color:#476560; font-size:13px}
 <form id="edit">
 <h2 id="heading">음표 편집</h2>
 <p id="location"></p>
-<p id="reason" hidden></p><p id="fingers"></p>
+<p id="reason" hidden></p>
+<div class="compare"><div>
+<div id="repairTools" hidden>
+<button type="button" id="zoom">오선 전체</button>
+<button type="button" id="backNote">직전 입력 취소</button>
+<p>원본 음표의 머리를 누르면 조표를 반영해요. 임시표는 실음에서 직접 조정하세요.</p>
+</div>
 <div id="original" hidden><img alt="원본 오선보"><div></div></div>
+<div id="barNotes" hidden aria-label="채운 음과 남은 박"></div>
+</div><div>
 <div class="fields">
 <label>율명 · 실음<select id="pitch"></select></label>
 <label>길이 (박)<input type="text" id="beats" placeholder="예: 1/3" required></label>
 <label>가사<input id="lyric" maxlength="16" autocomplete="off"></label>
 </div>
+<div id="pitchTools" hidden>
+<button type="button" id="lower">♭ 반음 내리기</button>
+<button type="button" id="higher">♯ 반음 올리기</button>
+<button type="button" id="rest">△ 쉼표</button>
+</div>
+<div id="durations" hidden aria-label="길이 선택"></div>
+<p id="balance" role="status" hidden></p>
+<p id="fingers"></p>
 <label>시김새·표현 <select id="ornament"></select></label>
 <button type="button" id="listen">앞뒤 5음 듣기</button>
 <span id="audioStatus" role="status"></span>
-<p>길이는 0.25, 1/3, 1/6처럼 입력하세요. 길이를 바꾸면 뒤의 음이 함께 이동합니다. 반복된 음은 선택한 위치만 바뀝니다.</p>
-<div class="actions"><button type="button" id="cancel">취소</button><button type="submit">적용</button></div>
+</div></div>
+<p id="editHelp">길이는 0.25, 1/3, 1/6처럼 입력하세요. 길이를 바꾸면 뒤의 음이 함께 이동합니다. 반복된 음은 선택한 위치만 바뀝니다.</p>
+<div class="actions"><button type="button" id="cancel">취소</button><button type="submit" id="apply">적용</button><button type="submit" id="continue" hidden>적용 후 다음 음</button></div>
 </form>
 </dialog>
 <script type="application/json" id="state">@STATE@</script>
@@ -190,7 +241,7 @@ const lyric = $('#lyric');
 const beats = $('#beats');
 const ornament = $('#ornament');
 ornament.replaceChildren(new Option('없음',''), ...state.ornaments.map(name => new Option(name,name)));
-beats.oninput = () => beats.setCustomValidity('');
+beats.oninput = () => { beats.setCustomValidity(''); balance(); };
 
 function beatText(units) {
   if (units % 3 === 0) return String(units/24);
@@ -301,14 +352,98 @@ function redraw() {
   update(shift);
 }
 
+const original = $('#original img'), marker = $('#original div');
+let repair, point;
+function showBar(zoom) {
+  const margin = .012;
+  const left = zoom ? Math.max(0, repair.left-margin) : 0;
+  const width = zoom ? Math.min(1, repair.right+margin)-left : 1;
+  original.style.width = 100/width+'%';
+  original.style.marginLeft = -100*left/width+'%';
+  marker.hidden = point == null;
+  marker.style.left = (point/100-left)*100/width+'%';
+  $('#zoom').textContent = zoom ? '오선 전체' : '마디 확대';
+  $('#zoom').setAttribute('aria-pressed', String(zoom));
+}
+$('#zoom').onclick = () => showBar($('#zoom').getAttribute('aria-pressed') !== 'true');
+original.onclick = e => {
+  if (!repair) return;
+  const box = original.getBoundingClientRect();
+  const x = (e.clientX-box.left)/box.width;
+  if (x < repair.left || x > repair.right) return;
+  // Treble staff, bottom line E4. Each line or space is a diatonic step.
+  const step = 2 + Math.round(2*(4-((e.clientY-box.top)/box.height-repair.top)/repair.gap));
+  const degree = (step%7+7)%7;
+  const key = repair.key;
+  const altered = (key>0 ? 'FCGDAEB' : 'BEADGCF').slice(0,Math.abs(key));
+  const midi = 60+12*Math.floor(step/7)+[0,2,4,5,7,9,11][degree]+
+    (altered.includes('CDEFGAB'[degree]) ? Math.sign(key) : 0);
+  pitch.value = String(midi);
+  pitch.onchange();
+  point = x*100;
+  showBar($('#zoom').getAttribute('aria-pressed') === 'true');
+};
+function enteredUnits() {
+  const parts = beats.value.trim().split('/');
+  const exact = 24*Number(parts[0])/Number(parts[1] ?? 1);
+  const units = Math.round(exact);
+  if (parts.length>2 || !Number.isFinite(exact) || Math.abs(exact-units)>1e-6 ||
+      units<3 || units>3072 || (units%4 && units%3)) return null;
+  return units;
+}
+function balance() {
+  if (!repair) return;
+  const units = enteredUnits();
+  const left = Math.round(events[selected].ticks*6)-units;
+  const invalid = !units || left<0 || [1,2,5].includes(left);
+  $('#balance').textContent = !units ? '길이를 확인하세요.' : left<0 ?
+    beatText(-left)+'박 초과' : invalid ? '남은 박을 나눌 수 없어요.' : left ? '입력 후 '+beatText(left)+'박 남음' : '입력하면 마디가 완성돼요.';
+  $('#balance').classList.toggle('over', invalid);
+  $('#continue').disabled = invalid || left===0;
+  $('#lower').disabled = !pitch.value || Number(pitch.value)===0;
+  $('#higher').disabled = !pitch.value || Number(pitch.value)===127;
+  for (const button of $('#durations').children)
+    button.setAttribute('aria-pressed', String(button.textContent===beatText(units)));
+}
+function setupRepair(event) {
+  editor.classList.toggle('repair', !!repair);
+  $('#heading').textContent = repair ? '미인식 마디 채우기' : '음표 편집';
+  for (const id of ['repairTools','pitchTools','durations','balance','continue','barNotes'])
+    $('#'+id).hidden = !repair;
+  $('#editHelp').hidden = !!repair;
+  $('#apply').textContent = repair ? '적용 후 닫기' : '적용';
+  $('#durations').replaceChildren();
+  $('#barNotes').replaceChildren();
+  showBar(!!repair);
+  if (!repair) return;
+  const available = Math.round(event.ticks*6);
+  for (const units of [...new Set([6,8,12,18,24,36,48,available])]) {
+    if (units>available) continue;
+    const button = element($('#durations'),'button',beatText(units));
+    button.type = 'button';
+    button.onclick = () => { beats.value = button.textContent; beats.oninput(); };
+  }
+  let start = selected;
+  while (start && events[start-1].measure === event.measure) start--;
+  for (const n of events.slice(start,selected+1)) {
+    const tile = element($('#barNotes'),'span', n===event ? '?' : n.pitch===null ? '△' : yul(n.pitch));
+    element(tile,'small',beatText(Math.round(n.ticks*6))+'박');
+  }
+  $('#backNote').disabled = historyStack.at(-1)?.[0] !== selected-1 || start===selected;
+  balance();
+}
+
 function editNote(index) {
+  stopPreview();
+  repair = isMissing(events[index]) && source.repair?.[events[index].measure];
+  point = null;
   stopPractice();
   selected = index;
   const reason = reviewReason(events[index], index);
   if (reason) lastReviewed = index;
   $('#reason').hidden = !reason;
   $('#reason').textContent = reason+(isMissing(events[index]) ?
-    ' 첫 음의 높이와 길이를 입력하세요. 남은 박은 ?로 남겨 다음 음을 넣을 수 있어요.' :
+    ' 남은 박은 ?로 남겨둘 수 있어요.' :
     ' 적용하면 확인을 마칩니다.');
   $('#audioStatus').textContent = '';
   const event = events[index];
@@ -319,7 +454,7 @@ function editNote(index) {
     where += ' · '+page+'쪽 '+system+'단';
     $('#original').hidden = false;
     $('#original img').src = 'data:image/png;base64,'+source.images[key];
-    $('#original div').style.left = position+'%';
+    if (!repair) point = position;
   }
   $('#location').textContent = where+' · '+flute.value+'대금';
   pitch.replaceChildren(new Option('△ 쉼표',''));
@@ -336,7 +471,13 @@ function editNote(index) {
   lyric.value = event.lyric;
   lyric.disabled = pitch.value === '';
   showFingering();
-  editor.showModal();
+  setupRepair(event);
+  if (!editor.open) editor.showModal();
+  if (repair) {
+    editor.scrollTop = 0;
+    const crop = $('#original');
+    crop.scrollTop = (crop.scrollHeight-crop.clientHeight)/2;
+  }
 }
 
 main.onclick = e => {
@@ -349,7 +490,10 @@ main.onkeydown = e => {
     e.target.click();
   }
 };
-pitch.onchange = () => { showFingering(); ornament.disabled = lyric.disabled = pitch.value === ''; };
+$('#lower').onclick = () => { pitch.value = Number(pitch.value)-1; pitch.onchange(); };
+$('#higher').onclick = () => { pitch.value = Number(pitch.value)+1; pitch.onchange(); };
+$('#rest').onclick = () => { pitch.value = ''; pitch.onchange(); };
+pitch.onchange = () => { balance(); showFingering(); ornament.disabled = lyric.disabled = pitch.value === ''; };
 let audio;
 @PRACTICE@
 let playing = [];
@@ -400,18 +544,15 @@ $('#cancel').onclick = () => editor.close();
 $('#edit').onsubmit = e => {
   e.preventDefault();
   const event = events[selected];
-  const parts = beats.value.trim().split('/');
-  const exact = 24*Number(parts[0])/Number(parts[1] ?? 1);
-  const units = Math.round(exact);
-  if (parts.length>2 || !Number.isFinite(exact) || Math.abs(exact-units)>1e-6 ||
-      units<3 || units>3072 || (units%4 && units%3)) {
+  const units = enteredUnits();
+  if (!units) {
     beats.setCustomValidity('1/8박 또는 1/6박 단위로 최대 128박까지 입력하세요.');
     beats.reportValidity();
     return;
   }
   const remaining = isMissing(event) ? Math.round(event.ticks*6)-units : 0;
-  if (remaining < 0 || (remaining && remaining<3)) {
-    beats.setCustomValidity('남은 박 길이와 같거나 최소 1/8박을 남겨 주세요.');
+  if (remaining < 0 || (remaining && remaining<3) || remaining===5) {
+    beats.setCustomValidity('남은 박을 초과하거나 나눌 수 없는 길이가 남아요. 길이를 조정하세요.');
     beats.reportValidity();
     return;
   }
@@ -419,20 +560,32 @@ $('#edit').onsubmit = e => {
     events.splice(selected+1, 0, {...event, ticks:remaining/6});
     source.points.splice(selected+1, 0, source.points[selected]);
   }
-  historyStack.push([selected, event, remaining]);
+  historyStack.push([selected, event, remaining, source?.points[selected]]);
+  if (repair && point != null) source.points[selected] = [source.points[selected][0], point];
   events[selected] = {...event, checked:true, pitch:pitch.value === '' ? null : Number(pitch.value),
     ticks:units/6, ornament:ornament.disabled ? "" : ornament.value, lyric:lyric.disabled ? '' : lyric.value};
-  editor.close();
   redraw();
+  if (remaining && e.submitter === $('#continue')) {
+    editNote(selected+1);
+    if (units <= remaining) {
+      beats.value = beatText(units);
+      beats.oninput();
+    }
+  } else editor.close();
 };
 $('#undo').onclick = () => {
-  const [index, event, remaining] = historyStack.pop();
+  const [index, event, remaining, oldPoint] = historyStack.pop();
+  if (oldPoint) source.points[index] = oldPoint;
   if (remaining) {
     events.splice(index+1, 1);
     source.points.splice(index+1, 1);
   }
   events[index] = event;
   redraw();
+};
+$('#backNote').onclick = () => {
+  $('#undo').onclick();
+  editNote(selected-1);
 };
 flute.onchange = () => update(shift);
 document.querySelectorAll('[data-step]').forEach(el =>
