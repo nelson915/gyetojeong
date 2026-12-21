@@ -40,6 +40,8 @@ python3 -m gyetojeong_file.web
 
 ## 개발 및 테스트
 
+[합성 악보 생성과 인식률 평가](docs/recognition.md)에서 학습용 기호 라벨을 만드는 방법과 PDF·사진별 시험 결과를 확인할 수 있습니다.
+
 ```sh
 python3 -m pip install -r requirements-scan.txt
 python3 -m playwright install chromium

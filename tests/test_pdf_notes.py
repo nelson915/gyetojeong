@@ -52,6 +52,12 @@ class MeasureTests(unittest.TestCase):
         self.assertEqual(bounds, [0, 100, 300, 500])
         self.assertEqual(printed_numbers(staff, bounds, [(98, -6, 102, 2, '1')]), {1: 1})
 
+    def test_full_height_stems_attached_to_outer_noteheads(self):
+        staff = Staff(0, 500, 10, 10)
+        lines = [pymupdf.Rect(x, 10, x, 50) for x in (80, 150, 210, 300)]
+        glyphs = [(79.5, 10, "œ"), (138, 50, "œ"), (210, 20, "œ"), (299, 50, "œ")]
+        self.assertEqual(boundaries(staff, lines, 20, glyphs), [0, 210, 300, 500])
+
     def test_octave_and_reset(self):
         notes = [dict(written=name, measure=m, x=x, y=y, bar_start=0)
                  for name, m, x, y in [('B4', 1, 20, 18), ('B4', 1, 40, 18),

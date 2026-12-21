@@ -159,13 +159,22 @@ def split_barlines(staves, rects):
                 yield type(r)(r.x0, upper.top, r.x1, upper.top+4*upper.gap)
 
 
-def boundaries(staff, rects, start):
+def boundaries(staff, rects, start, glyphs=()):
     gap = staff.gap
-    # 음표 기둥을 제외하고 겹세로줄과 도돌이표의 선을 하나로 묶는다.
+    # A beamed stem can span exactly all five lines. Check the attachment
+    # side at each endpoint before treating it as a measure boundary.
+    heads = [(x, y) for x, y, c in glyphs if c in ("œ", "˙")
+             and min(abs(y-staff.top), abs(y-staff.top-4*gap)) < .12*gap]
+
+    def attached(x):
+        return any((abs(y-staff.top) < .12*gap and abs(x-u) < .2*gap)
+                   or (abs(y-staff.top-4*gap) < .12*gap and 1.05*gap < x-u < 1.55*gap)
+                   for u, y in heads)
+
     bars = sorted(r.x0 for r in rects if r.width < .5*gap
                   and abs(r.y0-staff.top) < .08*gap
                   and abs(r.y1-staff.top-4*gap) < .08*gap
-                  and start + 3*gap < r.x0 < staff.right-1.5*gap)
+                  and start + 3*gap < r.x0 < staff.right-1.5*gap and not attached(r.x0))
     result = [staff.left]
     for x in bars:
         if x-result[-1] > gap:
@@ -301,7 +310,7 @@ def extract_pages(pages, on_system=None):
                     f"{page_number}쪽 {number}단에서 음자리표를 읽지 못했습니다. "
                     "오선 왼쪽이 잘렸는지 확인하거나 그림 판독에서 원본 박자와 조표를 선택하세요.")
             key, meter, end = header(staff, glyphs, meter, clefs[0][1], clefs[0][0] if bitmap else None)
-            bounds = boundaries(staff, rects, end)
+            bounds = boundaries(staff, rects, end, glyphs)
             # A courtesy time signature at the right edge belongs to the next system.
             if (len(bounds) > 2 and bounds[-1]-bounds[-2] < 4*staff.gap
                     and meter_at(staff, glyphs, bounds[-2])

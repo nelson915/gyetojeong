@@ -29,6 +29,11 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Run unit and browser tests
         run: python -m unittest discover -v
+      - name: Compare recognition on the fixed validation set
+        run: |
+          python -m omr generate "$RUNNER_TEMP/omr" --train 0 --val 16 --test 0
+          echo '## 합성 악보 인식 평가' >> "$GITHUB_STEP_SUMMARY"
+          python -m omr evaluate "$RUNNER_TEMP/omr" --compare omr/baseline.json >> "$GITHUB_STEP_SUMMARY"
       - name: Build and test the public site
         run: |
           python website/build.py _site
