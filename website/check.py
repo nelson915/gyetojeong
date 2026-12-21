@@ -15,16 +15,30 @@ site = Path(sys.argv[1]).resolve()
 examples = Path(__file__).resolve().parents[1] / 'examples'
 
 
-def sample_pdf():
-    # Synthetic Opus glyph positions, no third-party score or font embedded.
+def sample_pdf(font_name="OpusStd"):
+    # Synthetic music glyph positions, no third-party score or font embedded.
     with pymupdf.open() as doc:
         page = doc.new_page(width=360, height=240)
         for y in range(80, 121, 10):
             page.draw_line((20, y), (340, y), width=.5)
-        for x, y, c in [(28, 110, '&'), (62, 90, '4'), (62, 110, '4'), (158, 120, 'w')]:
+        marks = [(28, 110, '&'), (62, 90, '4'), (62, 110, '4')]
+        if font_name == "Maestro":
+            # WinAnsi 0x9c is the filled note head (œ) in these music fonts.
+            for x in (100, 130, 160):
+                marks.append((x, 100, '\x9c'))
+                page.draw_line((x, 100), (x, 135))
+            page.draw_rect((100, 131, 160, 135), color=None, fill=(0, 0, 0))
+            marks.extend([(210, 100, 'Ó'), (226, 100, '.')])
+            page.draw_line((327, 80), (327, 120))
+            page.draw_line((339, 80), (339, 120))
+        else:
+            marks.append((158, 120, 'w'))
+        for x, y, c in marks:
             page.insert_text((x, y), c, fontsize=12)
         font = page.get_fonts()[0][0]
-        doc.xref_set_key(font, 'BaseFont', '/OpusStd')
+        doc.xref_set_key(font, 'BaseFont', '/' + font_name)
+        if font_name == "Maestro":
+            page.insert_text((127, 151), '3', fontname='tiro', fontsize=10)
         return doc.tobytes()
 
 
@@ -82,6 +96,16 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     state = json.loads(editor.locator('#state').text_content())
     assert [(n['pitch'], n['ticks']) for n in state['events']] == [(64, 16)]
     assert state['source']['images']['1-1'].startswith('iVBOR')
+    editor.locator('#home').click()
+    page.wait_for_selector('iframe', state='detached')
+    page.set_input_files('#file', dict(name='triplet.pdf', mimeType='application/pdf',
+                                       buffer=sample_pdf('Maestro')))
+    page.click('#submit')
+    page.wait_for_function("document.querySelector('#submit').disabled === false")
+    assert not page.inner_text('#status'), page.inner_text('#status')
+    notes = json.loads(editor.locator('#state').text_content())['events']
+    assert [(n['pitch'], round(n['ticks']*6)) for n in notes] == [
+        (71, 8), (71, 8), (71, 8), (None, 72)]
     editor.locator('#home').click()
     page.wait_for_selector('iframe', state='detached')
     page.set_input_files('#file', examples / '두손.musicxml')

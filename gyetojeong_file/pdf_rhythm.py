@@ -1,4 +1,4 @@
-"""Opus 단선율의 길이와 붙임줄을 판독한다. 4분음표를 1로 센다."""
+"""Opus·Maestro 단선율의 길이와 붙임줄을 판독한다. 4분음표를 1로 센다."""
 from math import isclose
 
 RESTS = {"∑": 4, "Ó": 2, "Œ": 1, "‰": .5, "≈": .25}
@@ -37,8 +37,15 @@ def read_length(note, stems, beams, marks, gap):
     x, y = tip
     flags = max((FLAGS[c] for gx, gy, c in marks if c in FLAGS
                  and abs(gx-x) < .25*gap and abs(gy-y) < 1.6*gap), default=0)
-    levels = sum(r.x0-.12*gap <= x <= r.x1+.12*gap and
-                 r.y0-gap <= y <= r.y1+gap for r in beams)
+    # A third beam sits further from the stem tip. Count it only if
+    # consecutive beams connect it to the outer beam at this stem.
+    distances = sorted(max(0, r.y0-y, y-r.y1) / gap for r in beams
+                       if r.x0-.12*gap <= x <= r.x1+.12*gap)
+    levels = 0
+    for distance in distances:
+        if distance > (1 if levels < 2 else 1.65):
+            break
+        levels += 1
     note.update(beams=levels, flags=flags)
     return 1 / 2**max(levels, flags)
 
@@ -61,7 +68,51 @@ def check_measure(bar, events, meter):
     bar.update(beats=total, expected=target, rhythm=status)
 
 
-def read_system(system, drawings, glyphs):
+def apply_triplets(events, words, top, gap, meter):
+    """Use a centered numeral and a complete bar to confirm equal-note triplets."""
+    target = capacity(meter)
+    if not target or any(e["beats"] is None for e in events):
+        return
+    total = sum(e["beats"] for e in events)
+    if total <= target:
+        return
+    groups = []
+    for x0, y0, x1, y1, label, *_ in words:
+        if label != "3" or not top-6*gap < (y0+y1)/2 < top+10*gap:
+            continue
+        center = (x0+x1)/2
+        candidates = []
+        for i in range(len(events)-2):
+            a, b, c = events[i:i+3]
+            if not (a["beats"] == b["beats"] == c["beats"] and a["beats"] in (.25, .5, 1)):
+                continue
+            if a["x"] < center < c["x"] and abs(b["x"]-center) < gap:
+                candidates.append(i)
+        if len(candidates) == 1:
+            groups.append(candidates[0])
+    indices = {j for i in groups for j in range(i, i+3)}
+    if len(indices) == 3*len(groups) and isclose(total-sum(events[i]["beats"] for i in groups), target):
+        for j in indices:
+            events[j]["beats"] *= 2/3
+            events[j]["triplet"] = True
+
+
+def highest_notes(notes, gap):
+    """Keep the upper note of a vertical chord and share the stem duration."""
+    result = []
+    for note in notes:
+        if result and abs(note["x"]-result[-1]["x"]) < .1*gap and note["measure"] == result[-1]["measure"]:
+            high, low = sorted((result[-1], note), key=lambda n: n["y"])
+            if high["beats"] is None and high["symbol"] == low["symbol"]:
+                high["beats"] = low["beats"]
+            high["chord"] = True
+            result[-1] = high
+        else:
+            result.append(note)
+    return result
+
+
+def read_system(system, drawings, glyphs, words=()):
     staff = system["staff"]
     g, top = staff["gap"], staff["top"]
     stems, beams = [], []
@@ -89,6 +140,7 @@ def read_system(system, drawings, glyphs):
     system["rests"] = rests
     for n in system["notes"]:
         n.update(kind="note", beats=read_length(n, stems, beams, marks, g))
+    system["notes"] = highest_notes(system["notes"], g)
     for bar in system["measures"]:
         events = sorted((n for n in system["notes"] + rests if n["measure"] == bar["number"]),
                         key=lambda n: n["x"])
@@ -99,6 +151,7 @@ def read_system(system, drawings, glyphs):
             n["dotted"] = bool(dots)
             if dots and n["beats"] is not None:
                 n["beats"] *= 1.5
+        apply_triplets(events, words, top, g, system["meter"])
         check_measure(bar, events, system["meter"])
 
 
@@ -179,6 +232,8 @@ def save_workbook(path, systems, order=None, locations=None):
                     and event["midi"] == previous["midi"])
             previous = event
             review = "음표 중심이 오선 기준 위치에서 벗어났습니다." if event.get("review") else None
+            if event.get("chord"):
+                review = "화음에서 가장 높은 음을 선택했습니다. 원본을 확인하세요."
             if tied:
                 if review:
                     score.cell(score.max_row, 9, review)

@@ -1,4 +1,4 @@
-"""OpusStd 디지털 악보의 최상단 높은음자리표에서 음높이와 리듬을 판독한다."""
+"""OpusStd·Maestro 디지털 악보의 최상단 높은음자리표에서 음높이와 리듬을 판독한다."""
 import argparse
 import json
 from dataclasses import asdict, dataclass
@@ -46,11 +46,19 @@ def page_spans(page):
     return [s for block in blocks for line in block.get("lines", []) for s in line["spans"]]
 
 
+MUSIC_FONTS = {"OpusStd", "OpusSpecialStd", "Maestro"}
+MAESTRO_MARKS = {"\uf0ee": "Ó", ".": "™"}
+
+
 def symbols_from_spans(spans):
     for span in spans:
-        if span["font"].split("+")[-1] in ("OpusStd", "OpusSpecialStd"):
+        font = span["font"].split("+")[-1]
+        if font in MUSIC_FONTS:
             for char in span["chars"]:
-                yield (*char["origin"], char["c"])
+                symbol = char["c"]
+                if font == "Maestro":
+                    symbol = MAESTRO_MARKS.get(symbol, symbol)
+                yield (*char["origin"], symbol)
 
 
 def symbols(page):
@@ -73,7 +81,7 @@ def note_heads(staff, glyphs, staves=()):
         if staves and nearest_staff(staves, y) != staff:
             continue
         steps = (bottom - y) * 2 / staff.gap
-        if not -6 <= steps <= 14:
+        if not -6 <= steps <= 19:
             continue
         octave, index = divmod(4 * 7 + 2 + round(steps), 7)
         yield dict(x=round(x, 2), y=round(y, 2), symbol=symbol,
@@ -115,7 +123,7 @@ def boundaries(staff, rects, start):
     bars = sorted(r.x0 for r in rects if r.width < .5*gap
                   and abs(r.y0-staff.top) < .05*gap
                   and abs(r.y1-staff.top-4*gap) < .05*gap
-                  and start + 3*gap < r.x0 < staff.right-gap)
+                  and start + 3*gap < r.x0 < staff.right-1.5*gap)
     result = [staff.left]
     for x in bars:
         if x-result[-1] > gap:
@@ -195,7 +203,7 @@ def extract_pages(pages, on_system=None):
             if not any(c == "&" and abs(y - staff.top - 3*staff.gap) < staff.gap/2
                        and staff.left <= x < staff.left + 4*staff.gap
                        for x, y, c in glyphs):
-                raise ValueError(f"{page_number}쪽 {number}단의 OpusStd 높은음자리표를 확인하세요.")
+                raise ValueError(f"{page_number}쪽 {number}단에서 높은음자리표를 읽지 못했습니다. OpusStd·Maestro 악보인지 확인하세요.")
             key, meter, end = header(staff, glyphs, meter)
             bounds = boundaries(staff, rects, end)
             labels = printed_numbers(staff, bounds, words)
@@ -215,7 +223,7 @@ def extract_pages(pages, on_system=None):
             next_bar += len(measures)
             systems.append(dict(page=page_number, system=number, staff=asdict(staff),
                                 key=key, meter=meter, measures=measures, notes=notes))
-            read_system(systems[-1], drawings, glyphs)
+            read_system(systems[-1], drawings, glyphs, words)
             previous = connect(systems[-1], previous, curves)
             if on_system:
                 on_system(systems[-1], spans, glyphs, rects, words)

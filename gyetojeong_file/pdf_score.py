@@ -8,7 +8,7 @@ from pathlib import Path
 from gyetojeong_file.repeats import play_order
 
 from gyetojeong_file.gyetojeong import BASE, METERS, convert
-from gyetojeong_file.pdf_notes import extract, symbols, page_spans
+from gyetojeong_file.pdf_notes import MUSIC_FONTS, extract, symbols, page_spans
 from gyetojeong_file.pdf_rhythm import save_workbook
 
 
@@ -17,10 +17,12 @@ def lyric_tokens(spans, staff):
     gap = staff["gap"]
     bottom = staff["top"] + 4*gap
     for span in spans:
-        if "Opus" in span["font"] or not 1.5*gap < span["origin"][1]-bottom < 5*gap:
+        if span["font"].split("+")[-1] in MUSIC_FONTS or not 1.5*gap < span["origin"][1]-bottom < 5*gap:
             continue
         chars = span["chars"]
         text = "".join(c["c"] for c in chars)
+        if re.fullmatch(r"(?:rit|rall|accel|dim|cresc)\.", text.strip(), re.I):
+            continue
         for match in re.finditer(r"[가-힣]|[A-Za-z]+(?:['’][A-Za-z]+)*", text):
             start = chars[match.start()]["bbox"][0]
             end = chars[match.end()-1]["bbox"][2]
