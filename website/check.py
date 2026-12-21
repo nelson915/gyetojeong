@@ -253,6 +253,17 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
         assert editor.locator('#original img').evaluate('(img)=>img.naturalWidth') > 0
         page.go_back()
         page.wait_for_selector('iframe', state='detached')
+    page.set_input_files('#file', dict(name='voices.png', mimeType='image/png',
+                                       buffer=piano_picture('png', accompaniment=True)))
+    page.click('#submit')
+    page.wait_for_function("document.querySelector('#submit').disabled === false")
+    assert not page.inner_text('#status'), page.inner_text('#status')
+    state = json.loads(editor.locator('#state').text_content())
+    assert state['meter'] == '2/4'
+    assert [(n['pitch'], n['ticks']) for n in state['events']] == [(67, 4)]*4
+    assert '위 성부' in state['events'][0]['review']
+    page.go_back()
+    page.wait_for_selector('iframe', state='detached')
     page.set_input_files('#file', dict(name='compound.png', mimeType='image/png',
                                        buffer=scan('6/8', compound, png=True)))
     page.select_option('[name=imageMeter]', '6/8')

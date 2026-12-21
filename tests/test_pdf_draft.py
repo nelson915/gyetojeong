@@ -1,7 +1,7 @@
 import unittest
 
 from gyetojeong_file.pdf_score import needs_piano_draft
-from gyetojeong_file.pdf_draft import prepare_draft, estimate
+from gyetojeong_file.pdf_draft import prepare_draft, estimate, upper_voice
 from gyetojeong_file.pdf_notes import Staff, header, meter_at, note_heads
 from gyetojeong_file.pdf_symbols import recover_music_fonts, symbols_from_spans
 
@@ -78,3 +78,28 @@ class DraftTests(unittest.TestCase):
             estimate(events, 3)
             self.assertTrue(all(e['beats'] >= .125 for e in events))
             self.assertAlmostEqual(sum(e['beats'] for e in events), max(3, count/8))
+
+
+class MelodyTests(unittest.TestCase):
+    def test_mixed_stems_with_interleaved_accompaniment(self):
+        def note(x, y, stem, beats):
+            return dict(kind='note', symbol='œ', x=x, y=y, stem=stem, beats=beats)
+        notes = [note(10, 10, 'down', 1), note(40, 15, 'up', 1),
+                 note(60, 50, 'down', .5), note(80, 20, 'up', 1),
+                 note(100, 50, 'down', .5)]
+        melody = [notes[i] for i in (0, 1, 3)]
+        self.assertEqual(upper_voice(notes, 3, 10), melody)
+        rest = dict(kind='rest', x=0, beats=1)
+        self.assertEqual(upper_voice([rest]+notes, 4, 10), [rest]+melody)
+        notes[2]['lyric'] = '봄'
+        self.assertEqual(upper_voice(notes, 3, 10), notes)
+
+    def test_chords_can_carry_melody_even_with_down_stems(self):
+        notes = [dict(kind='note', symbol='œ', x=i*30, y=y, stem='down', beats=1)
+                 for i, y in enumerate((10, 15, 50))]
+        self.assertEqual(upper_voice(notes, 2, 10), notes)
+        for n in notes[:2]:
+            n['chord'] = True
+        self.assertEqual(upper_voice(notes, 2, 10), notes[:2])
+        notes[-1]['y'] = 20
+        self.assertEqual(upper_voice(notes, 2, 10), notes)

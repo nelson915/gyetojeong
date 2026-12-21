@@ -5,11 +5,53 @@ from statistics import median
 from gyetojeong_file.pdf_rhythm import check_measure, timeline
 
 
-def upper_voice(events, target):
+def separated_melody(notes, target, gap):
+    """Find a complete, distinct upper register without retiming any notes."""
+    if not gap or len(notes) < 3 or target <= 0:
+        return None
+    # Cut only between pitch levels. Never cherry-pick individual onsets to
+    # make a bar fit, or drop an unknown duration within the melody.
+    ranked = sorted(notes, key=lambda n: n["y"])
+    total = 0
+    for i, note in enumerate(ranked[:-1], 1):
+        if not note["beats"]:
+            return None
+        total += note["beats"]
+        if not isclose(total, target):
+            continue
+        if i < 2 or ranked[i]["y"] - note["y"] < .95*gap:
+            return None
+        high = [n for n in notes if n["y"] <= note["y"]]
+        low = ranked[i:]
+        # A leading displaced chord head can sit one head-width to the left.
+        if high[0]["x"] - notes[0]["x"] > 1.4*gap:
+            return None
+        if any(n.get("stem") == "up" or n.get("lyric") for n in low):
+            return None
+        if not any(n.get("stem") == "down" for n in low):
+            return None
+        # Require independent evidence of overlapping parts. A descending
+        # scale with an extra note is not automatically accompaniment.
+        opposed = any(n.get("stem") == "up" for n in high)
+        chords = sum(bool(n.get("chord")) for n in high)
+        if not opposed and chords < 2:
+            return None
+        if not chords and not any(high[0]["x"] <= n["x"] < high[-1]["x"] for n in low):
+            return None
+        return high
+    return None
+
+
+def upper_voice(events, target, gap=None):
     """Prefer a complete upper voice over simultaneous accompaniment."""
     notes = [e for e in events if e["kind"] == "note"]
     if not notes:
         return events
+    rests = [e for e in events if e["kind"] == "rest"]
+    if all(r["beats"] for r in rests):
+        melody = separated_melody(notes, target-sum(r["beats"] for r in rests), gap)
+        if melody:
+            return sorted(melody + rests, key=lambda e: e["x"])
     if notes[0]["beats"] == target and notes[0]["symbol"] == "˙":
         return notes[:1]
     upper = [e for e in notes if e.get("stem") == "up" or e["symbol"] == "˙"]
@@ -71,7 +113,7 @@ def prepare_draft(systems):
                 if normal and len(normal) != len(events):
                     events = normal
                     issues.append("꾸밈음 생략")
-                voice = upper_voice(events, bar["expected"])
+                voice = upper_voice(events, bar["expected"], system.get("staff", {}).get("gap"))
                 if len(voice) < len(events):
                     issues.append("위 성부 선택")
                 events = voice

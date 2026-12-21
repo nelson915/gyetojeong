@@ -3,6 +3,7 @@ import re
 from collections import Counter
 from dataclasses import asdict
 
+from gyetojeong_file.pdf_draft import separated_melody
 from gyetojeong_file.pdf_notes import RecognitionError, Staff, assign_pitches, note_heads
 from gyetojeong_file.gyetojeong import METERS
 from gyetojeong_file.pdf_rhythm import capacity, check_measure
@@ -53,24 +54,28 @@ def melody_staves(rows, mode, repaired=False):
     if mode == 'upper':
         if len(found) % 2:
             raise RecognitionError('피아노 위·아래 오선이 모두 보이도록 하거나 자동 선택을 사용하세요.')
-        yield from found[::2]
+        yield from ((staff, True) for staff in found[::2])
         return
     i = 0
     while i < len(found):
         staff = found[i]
-        yield staff
         i += 1
         if mode != 'auto' or i == len(found):
+            yield staff, False
             continue
         # Piano staves share a left connector through the intervening space.
         lower = found[i]
         g = staff.gap
         if abs(lower.left-staff.left) > g or abs(lower.gap-g) > .15*g:
+            yield staff, False
             continue
         between = rows[round(staff.top+4.2*g):round(lower.top-.2*g)]
         if between and any(sum(row[x] for row in between) >= .9*len(between)
                            for x in range(max(0, staff.left-round(g)), staff.left+round(g))):
             i += 1
+            yield staff, True
+        else:
+            yield staff, False
 
 
 def verticals(rows, staff):
@@ -96,7 +101,7 @@ def verticals(rows, staff):
             yield (left+right)/2, a, b
 
 
-def read_marks(rows, staff, stem_rows=None, repaired=False):
+def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None):
     g, top = staff.gap, staff.top
     bars, notes = [staff.left], []
 
@@ -208,6 +213,8 @@ def read_marks(rows, staff, stem_rows=None, repaired=False):
             beats *= 1.5
         # Stacked heads can form a second vertical along the opposite rim.
         mark = (cx-.6*g, cy, beats)
+        if directions is not None:
+            directions[mark] = 'up' if side == -1 else 'down'
         if notes and abs(notes[-1][0]-mark[0]) < .35*g:
             if cy < notes[-1][1]:
                 notes[-1] = mark
@@ -399,19 +406,37 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
     # needs an explicit meter rather than a guess at missing notes.
     layouts = []
     counts = Counter()
-    for staff in melody_staves(staff_rows, mode, repaired):
+    voice_votes = Counter()
+    for staff, paired in melody_staves(staff_rows, mode, repaired):
         if len(layouts) >= 40:
             raise ValueError('그림 판독은 한 쪽에 40단까지 지원합니다.')
-        bounds, marks = read_marks(rows, staff, stem_rows, repaired)
+        directions = {}
+        bounds, marks = read_marks(rows, staff, stem_rows, repaired, directions)
         symbols, signs = read_symbols(rows, staff, marks)
         marks = exclude_sign_stems(marks, signs, staff.gap)
-        layouts.append((staff, bounds, marks, symbols, signs))
+        layouts.append((staff, bounds, marks, symbols, signs, paired, directions))
         if meter == 'auto':
             for left, right in zip(bounds, bounds[1:]):
                 total = sum(beats for x, _, beats in marks + symbols if left <= x < right and beats is not None)
                 if total in (2, 3, 4):
                     counts[int(total)] += 1
+                if paired and total > 2:
+                    notes = [dict(x=x, y=y, beats=d, stem=directions.get((x, y, d)))
+                             for x, y, d in marks if left <= x < right]
+                    silence = sum(d for x, _, d in symbols if left <= x < right and d)
+                    choices = [n for n in (2, 3, 4) if n < total and
+                               separated_melody(notes, n-silence, staff.gap)]
+                    if len(choices) == 1:
+                        voice_votes[choices[0]] += 1
     if meter == 'auto' and layouts:
+        # Prefer the original meter vote. Use a separated voice only to
+        # break a tie among the leaders, or if every bar overflowed.
+        if not counts:
+            counts = voice_votes
+        elif len(counts) > 1:
+            leaders = [n for n in counts if counts[n] == max(counts.values())]
+            if len(leaders) > 1:
+                counts = Counter({n: counts[n]+voice_votes[n] for n in leaders})
         votes = counts.most_common(2)
         if len(votes) == 2 and votes[0][1] == votes[1][1]:
             raise RecognitionError(f'{page}쪽에서 박자를 구분하기 어려워요. 그림 판독에서 원본 박자를 지정하세요.')
@@ -421,7 +446,7 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
     alternatives = {}
     systems = []
     previous_staff = None
-    for number, (staff, bounds, marks, symbols, signs) in enumerate(layouts, 1):
+    for number, (staff, bounds, marks, symbols, signs, paired, directions) in enumerate(layouts, 1):
         notes, measures, rests = [], [], []
         retries = {}
         for left, right in zip(bounds, bounds[1:]):
@@ -436,7 +461,7 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                             alternatives[threshold] = raster(bytes(int(i < threshold) for i in range(256)))
                         alternate = alternatives[threshold]
                         stems = (stem_rows or rows) if repaired or threshold < 170 else alternate
-                        limits, found = read_marks(alternate, staff, stems, repaired)
+                        limits, found = read_marks(alternate, staff, stems, repaired, directions)
                         aligned = len(limits) == len(bounds) and all(
                             abs(x-y) < .4*staff.gap for x, y in zip(limits, bounds))
                         retries[threshold] = exclude_sign_stems(found, signs, staff.gap) if aligned else []
@@ -449,7 +474,7 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                     if head:
                         head.update(x=x/scale, y=y/scale, measure=first, kind='note',
                                     bar_start=left/scale, beats=beats, tie_in=False, tie_out=False,
-                                    estimated=True)
+                                    stem=directions.get((x, y, beats)), estimated=True)
                         events.append(head)
                 bar_rests = [dict(kind='rest', x=x/scale, y=y/scale, measure=first,
                                   beats=beats or (capacity(meter) if meter != 'auto' else None), estimated=True)
@@ -463,6 +488,13 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                     if total not in (2, 3, 4):
                         continue
                     meter = f'{int(total)}/4'
+                if paired and total > capacity(meter):
+                    remaining = capacity(meter) - sum(r['beats'] for r in bar_rests)
+                    melody = separated_melody(events, remaining, staff.gap/scale)
+                    if melody:
+                        events = melody
+                        for event in events:
+                            event['draft_review'] = '반주와 구분해 위 성부를 선택했어요. 원본과 대조하세요.'
                 check_measure(bar, sorted(events + bar_rests, key=lambda e: e['x']), meter)
                 if bar['rhythm'] == 'ok':
                     rests.extend(bar_rests)

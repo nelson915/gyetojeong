@@ -124,7 +124,7 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
 <option value="9/8">그림 판독 · 9/8박자</option>
 <option value="12/8">그림 판독 · 12/8박자</option>
 </select></label>
-<p id="draftDetails" hidden style="font-size:14px">실험 기능 · 디지털 PDF의 위 오선에서 한 선율을 고릅니다. 꾸밈음을 생략하거나 리듬을 추정할 수 있어요. 박자가 바뀌면 첫 박자 기준으로 표시하고 재생합니다. 변환 후 ‘인식 확인’에서 원본과 대조하세요.</p>
+<p id="draftDetails" hidden style="font-size:14px">실험 기능 · 디지털 PDF의 위 오선에서 한 선율을 고릅니다. 화음과 반주가 섞이면 음역과 기둥 방향으로 위 성부를 추정해요. 꾸밈음을 생략하거나 리듬을 추정할 수 있어요. 박자가 바뀌면 첫 박자 기준으로 표시하고 재생합니다. 변환 후 ‘인식 확인’에서 원본과 대조하세요.</p>
 <div id="pixelDetails" hidden>
 <label>오선 선택<select name="imageStaff">
 <option value="auto">자동 · 연결된 피아노 오선은 위쪽만</option>
@@ -132,7 +132,7 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
 <option value="upper">피아노 · 두 줄마다 위 오선</option>
 </select></label>
 <label>원본 조표<select name="imageKey"><option value="0">조표 없음</option></select></label>
-<p style="font-size:14px">실험 기능 · 높은음자리표 선율을 읽어요. 판독에 실패하면 기울기·명암·점 잡음을 자동 보정해요. 이미지 1장 또는 그림 PDF 10쪽까지. 온음표부터 8분음표까지, 두 줄로 연결된 16분음표와 일부 점음표·붙임줄을 추정해요. 한 기둥에 붙은 화음은 가장 높은 음을 찾아요. 따로 떨어진 쉼표와 임시표(♯·♭·♮)를 추정해요. 6/8·9/8·12/8은 직접 선택하세요. 여러 성부와 반복은 지원하지 않아요. 변환 후 율명을 눌러 원본과 대조하세요.</p>
+<p style="font-size:14px">실험 기능 · 높은음자리표 선율을 읽어요. 판독에 실패하면 기울기·명암·점 잡음을 자동 보정해요. 이미지 1장 또는 그림 PDF 10쪽까지. 온음표부터 8분음표까지, 두 줄로 연결된 16분음표와 일부 점음표·붙임줄을 추정해요. 한 기둥에 붙은 화음은 가장 높은 음을 찾아요. 따로 떨어진 쉼표와 임시표(♯·♭·♮)를 추정해요. 6/8·9/8·12/8은 직접 선택하세요. 피아노 반주가 섞여 박수가 넘치면 위 성부를 추정해요. 성부가 교차하면 놓칠 수 있고 반복은 읽지 않아요. 변환 후 율명을 눌러 원본과 대조하세요.</p>
 </div></div>
 <button type="button" class="demo" id="demo"><svg viewBox="0 0 24 24"><path d="M9 17V5l12-3v13M9 9l12-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/></svg>두 손 피아노 예제 열기<svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
 </section>

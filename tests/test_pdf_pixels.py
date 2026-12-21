@@ -31,7 +31,7 @@ def score(raster=False, count=1):
             return scan.tobytes(deflate=True)
 
 
-def piano_picture(extension, connected=True):
+def piano_picture(extension, connected=True, accompaniment=False):
     """Raster-only piano pair. The left hand should never enter the melody."""
     with pymupdf.open() as doc:
         page = doc.new_page(width=360, height=260)
@@ -43,6 +43,10 @@ def piano_picture(extension, connected=True):
         for x in (80, 135, 220, 285):
             page.draw_oval((x-12, 85, x, 95), fill=(0, 0, 0), width=.5)
             page.draw_line((x, 90), (x, 55))
+        if accompaniment:
+            # A down-stem accompaniment between two up-stem melody notes.
+            page.draw_oval((95, 100, 107, 110), fill=(0, 0, 0), width=.5)
+            page.draw_line((95, 105), (95, 140))
         page.draw_oval((85, 185, 100, 195), width=2)
         return page.get_pixmap(matrix=pymupdf.Matrix(3, 3)).tobytes(extension)
 
@@ -225,3 +229,18 @@ class PixelReader(unittest.TestCase):
         self.path.write_bytes(score(count=11))
         with self.assertRaisesRegex(ValueError, '10쪽'):
             extract_file(self.path, dict(imageMeter='2/4'))
+
+
+class PianoVoiceTests(unittest.TestCase):
+    def test_interleaved_accompaniment_is_removed_only_on_piano(self):
+        def read(connected, mode):
+            pix = pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.Pixmap(
+                piano_picture('png', connected, accompaniment=True)))
+            return read_page(pix.samples, pix.width, 3, 1, 1, '2/4', 0, mode)[0]
+
+        for paired, mode in [(True, 'auto'), (False, 'upper')]:
+            system = read(paired, mode)
+            self.assertEqual([e['midi'] for e in system['notes']], [67]*4)
+            self.assertIn('위 성부', system['notes'][0]['draft_review'])
+            self.assertNotIn('draft_review', system['notes'][-1])
+        self.assertIn('unread', read(False, 'solo')['measures'][0])
