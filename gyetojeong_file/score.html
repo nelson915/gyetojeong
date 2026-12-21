@@ -279,7 +279,9 @@ function redraw() {
   setScoreLength(tick - begin, begin);
   const delta = tick-begin-Math.round(state.total*6);
   $('#hint').textContent = delta ? '원곡보다 '+beatText(Math.abs(delta))+'박 '+(delta>0?'길어졌습니다.':'짧아졌습니다.')+
-    ' 마디 경계를 확인하세요.' : '율명이나 쉼표를 눌러 편집하세요.';
+    ' 마디 경계를 확인하세요.' : source?.draft ?
+      '피아노 초안입니다. 위 오선에서 선율을 골랐어요. 인식 확인을 눌러 추정한 리듬과 원본을 대조하세요.' :
+      '율명이나 쉼표를 눌러 편집하세요.';
   questions = [];
   events.forEach((event, i) => { if (reviewReason(event, i)) questions.push(i); });
   $('#reviewNext').hidden = !questions.length;

@@ -263,10 +263,12 @@ def extract_pages(pages, on_system=None):
     for page_number, (width, drawings, words, spans) in enumerate(pages, 1):
         rects = [d["rect"] for d in drawings]
         curves = [d["rect"] for d in drawings if any(i[0] == "c" for i in d["items"])]
-        recover_music_fonts(spans)
+        if any("tte" in span["font"].lower() for span in spans):
+            recover_music_fonts(spans, list(detect_staves(rects, width)))
         glyphs = list(symbols_from_spans(spans))
         staves = list(detect_staves(rects, width, glyphs))
         rects += list(split_barlines(staves, rects))
+        paired = {a for a, b in zip(staves, staves[1:]) if b.accompaniment}
         melody = [s for s in staves if not s.accompaniment]
         if not melody:
             raise ValueError(f"{page_number}쪽에서 벡터 오선을 찾지 못했습니다.")
@@ -310,7 +312,7 @@ def extract_pages(pages, on_system=None):
             signs = [(x, y, c) for x, y, c in glyphs if x > end and c in SIGNS]
             assign_pitches(notes, signs, key, curves, staff.gap)
             next_bar += len(measures)
-            systems.append(dict(page=page_number, system=number, staff=asdict(staff),
+            systems.append(dict(page=page_number, system=number, staff=asdict(staff), paired=staff in paired,
                                 key=key, meter=initial_meter, measures=measures, notes=notes))
             read_system(systems[-1], drawings, glyphs, words)
             previous = connect(systems[-1], previous, curves)

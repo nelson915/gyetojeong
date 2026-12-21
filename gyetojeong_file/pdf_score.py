@@ -121,10 +121,21 @@ def source_points(images, positions, locations):
     return dict(images=images, points=points)
 
 
-def generate(path, instrument="정악", shift=0, title=None, pdf=True, draft=False):
+def needs_piano_draft(systems):
+    """Only relax timing checks for connected piano staves with readable meters."""
+    if not systems or systems[0]["meter"] not in ("2/4", "3/4", "4/4"):
+        return False
+    bars = [b for s in systems for b in s["measures"]]
+    return (all(s.get("paired") for s in systems)
+            and all(b["meter"] in ("2/4", "3/4", "4/4", "6/4") for b in bars)
+            and any(b["meter"] != systems[0]["meter"] or b["rhythm"] not in ("ok", "pickup")
+                    for b in bars))
+
+
+def generate(path, instrument="정악", shift=0, title=None, pdf=True, draft=False, auto=False):
     systems = extract(path, annotate_system)
     return assemble(path, systems, lambda locations: staff_images(path, systems, locations),
-                    instrument, shift, title, pdf, draft)
+                    instrument, shift, title, pdf, draft, auto)
 
 
 def validate_score(systems, meter):
@@ -142,8 +153,9 @@ def validate_score(systems, meter):
                                  f"{bar['expected']:g}박 중 {bar['beats']:g}박을 읽었습니다. 피아노 초안을 시도해 보세요.")
 
 
-def assemble(path, systems, make_source, instrument, shift, title, pdf=False, draft=False):
+def assemble(path, systems, make_source, instrument, shift, title, pdf=False, draft=False, auto=False):
     bars = [bar for s in systems for bar in s["measures"]]
+    draft = draft or (auto and needs_piano_draft(systems))
     if draft:
         from gyetojeong_file.pdf_draft import prepare_draft
         prepare_draft(systems)

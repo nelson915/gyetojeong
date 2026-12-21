@@ -110,10 +110,11 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
 <span class="pick">파일 선택</span>
 <input type="file" id="file" aria-label="악보 파일 선택" required accept=".musicxml,.mxl,.xml,.pdf,.jpg,.jpeg,.png,.xlsx">
 </label>
-<p id="pdfInfo" hidden style="margin-top:10px;font-size:14px">디지털 PDF의 맨 위 선율을 읽어요. Bravura·Leland 등 SMuFL 표준 글꼴과 OpusStd·Maestro 등의 높은음자리표 악보를 최대 30쪽까지 지원해요. 피아노에서 여러 선율이 겹치거나 박자가 바뀌면 피아노 초안을 선택하세요.</p>
+<p id="pdfInfo" hidden style="margin-top:10px;font-size:14px">디지털 PDF의 맨 위 선율을 읽어요. Bravura·Leland 등 SMuFL 표준 글꼴과 OpusStd·Maestro 등의 높은음자리표 악보를 최대 30쪽까지 지원해요. 자동 판독은 피아노 두 오선이 연결되고 박자가 바뀌거나 박수가 맞지 않으면 검토용 초안을 만듭니다.</p>
 <div id="pixelOptions" hidden>
 <label>PDF 판독 방식<select name="imageMeter">
-<option value="">기본 · 디지털 악보</option>
+<option value="">자동 · 디지털 악보</option>
+<option value="strict">기본 판독만 · 리듬 추정 안 함</option>
 <option value="draft">피아노 초안 · 위 오선 선율</option>
 <option value="4/4">그림 판독 · 4/4박자</option>
 <option value="3/4">그림 판독 · 3/4박자</option>
@@ -177,15 +178,15 @@ $('dialog button').onclick=()=>$('dialog').close();
 $('#minus').onclick=()=>fields.shift.stepDown();
 $('#plus').onclick=()=>fields.shift.stepUp();
 function update(){
-  const pdf=standalone&&/\.pdf$/i.test(file.files[0]?.name);
+  const pdf=/\.pdf$/i.test(file.files[0]?.name);
   $('#pdfInfo').hidden=!pdf;
   $('#pixelOptions').hidden=!/\.pdf$/i.test(file.files[0]?.name)||fields.mode.value!=='solo';
   const draft=fields.imageMeter.value==='draft';
   $('#draftDetails').hidden=!draft;
-  $('#pixelDetails').hidden=draft||!fields.imageMeter.value;
-  fields.mode.disabled=pdf;
+  $('#pixelDetails').hidden=!fields.imageMeter.value.endsWith('/4');
+  fields.mode.disabled=standalone&&pdf;
   $('#voice').hidden=!['1','2'].includes(fields.mode.value);
-  $('#part').hidden=pdf||/\.xlsx$/i.test(file.files[0]?.name);
+  $('#part').hidden=(standalone&&pdf)||/\.xlsx$/i.test(file.files[0]?.name);
 }
 file.onchange=()=>{
   const name=file.files[0]?.name||'';
@@ -265,9 +266,10 @@ async function start(example){
       await openScore(new File([await response.blob()],'두 손.musicxml'),{...options,mode:'1'});
     }else{
       options.title=fields.title.value.trim();
-      if(!$('#pixelOptions').hidden && fields.imageMeter.value){
-        if(fields.imageMeter.value==='draft') options.pdfDraft='1';
-        else {
+      if(!$('#pixelOptions').hidden){
+        if(!fields.imageMeter.value) options.pdfDraft='auto';
+        else if(fields.imageMeter.value==='draft') options.pdfDraft='1';
+        else if(fields.imageMeter.value!=='strict'){
           options.imageMeter=fields.imageMeter.value;
           options.imageKey=fields.imageKey.value;
         }

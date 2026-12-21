@@ -25,7 +25,15 @@ def sample_pdf(font_name="OpusStd"):
         for y in range(80, 121, 10):
             page.draw_line((20, y), (340, y), width=.5)
         marks = [(28, 110, '&'), (62, 90, '4'), (62, 110, '4')]
-        if font_name == "TTEABCDEF0t00":
+        if font_name == "TTE1234AB0t00":
+            # Anonymous music font with MacRoman byte CF exposed as Latin-1.
+            for y in range(160, 201, 10):
+                page.draw_line((20, y), (340, y), width=.5)
+            page.draw_line((20, 80), (20, 200))
+            for x in (100, 150, 200):
+                marks.append((x, 100, 'Ï'))
+                page.draw_line((x, 100), (x, 135))
+        elif font_name == "TTEABCDEF0t00":
             for x in (100, 150, 200):
                 marks.append((x, 100, '\x9c'))
                 page.draw_line((x, 100), (x, 135))
@@ -133,6 +141,21 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
         (71, 8), (71, 8), (71, 8), (None, 72)]
     editor.locator('#home').click()
     page.wait_for_selector('iframe', state='detached')
+    page.set_input_files('#file', dict(name='anonymous.pdf', mimeType='application/pdf',
+                                       buffer=sample_pdf('TTE1234AB0t00')))
+    assert page.input_value('[name=imageMeter]') == ''
+    page.click('#submit')
+    page.wait_for_function("document.querySelector('#submit').disabled === false")
+    assert not page.inner_text('#status'), page.inner_text('#status')
+    state = json.loads(editor.locator('#state').text_content())
+    assert state['source']['draft'] and len(state['events']) == 3
+    assert '피아노 초안' in editor.locator('#hint').inner_text()
+    editor.locator('#home').click()
+    page.wait_for_selector('iframe', state='detached')
+    page.select_option('[name=imageMeter]', 'strict')
+    page.click('#submit')
+    page.wait_for_function("document.querySelector('#submit').disabled === false")
+    assert '3박' in page.inner_text('#status'), page.inner_text('#status')
     page.set_input_files('#file', dict(name='piano.pdf', mimeType='application/pdf',
                                        buffer=sample_pdf('TTEABCDEF0t00')))
     page.select_option('[name=imageMeter]', 'draft')

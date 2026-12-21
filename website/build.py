@@ -41,8 +41,14 @@ with ZipFile(OUT / "engine.zip", "w", ZIP_DEFLATED) as bundle:
 
 for name in ("yul.otf", "landscape.svg", "FONT-LICENSE.txt", "BLANK-LICENSE.txt"):
     shutil.copy(APP / name, OUT)
-shutil.copy(HERE / "worker.js", OUT)
+# Pin the worker and both parsers to the same build in browser caches.
+worker = (HERE / "worker.js").read_text()
+for asset in ("engine.zip", "pdf-reader.js"):
+    digest = hashlib.sha256((OUT / asset).read_bytes()).hexdigest()[:16]
+    worker = worker.replace(asset, f"{asset}?v={digest}")
+(OUT / "worker.js").write_text(worker)
 shutil.copy(ROOT / "examples/두손.musicxml", OUT / "demo.musicxml")
 (OUT / ".nojekyll").touch()
 html = (APP / "upload.html").read_text().replace('data-static="no"', 'data-static="yes"')
-(OUT / "index.html").write_text(html)
+version = hashlib.sha256(worker.encode()).hexdigest()[:16]
+(OUT / "index.html").write_text(html.replace("new Worker('worker.js')", f"new Worker('worker.js?v={version}')"))

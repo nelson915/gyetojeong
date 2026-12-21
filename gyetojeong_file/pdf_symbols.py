@@ -35,20 +35,56 @@ def family(name):
     return re.sub(r'(regular|std|mt|psmt|plain|normal|bold|italic)+$', '', name)
 
 
-def recover_music_fonts(spans):
-    """Require both a clef and repeated legacy heads before trusting a Windows subset."""
+def legacy_char(c, raw=False):
+    """A PDF may expose the original music-font byte as Latin-1 or Windows PUA."""
+    code = ord(c)
+    if 0xF020 <= code <= 0xF0FF:
+        code -= 0xF000
+    elif not raw or not 0x80 <= code <= 0xFF:
+        return c
+    return bytes([code]).decode("mac_roman")
+
+
+def recover_music_fonts(spans, staves=()):
+    """Decode anonymous Windows subsets only when clef and note evidence agree."""
     candidates = {}
     for span in spans:
-        name = span['font']
-        if re.fullmatch(r'tte[0-9a-f]{6,}t?00', family(name)):
-            candidates.setdefault(name, []).extend(c['c'] for c in span['chars'])
-    for name, chars in candidates.items():
-        text = ''.join(bytes([ord(c)-0xF000]).decode('mac_roman')
-                       if 0xF020 <= ord(c) <= 0xF0FF else c for c in chars)
-        if '&' in text and text.count('œ') + text.count('˙') >= 3:
-            for span in spans:
-                if span['font'] == name:
-                    span['font'] = 'OpusStd'
+        name = span["font"]
+        if re.fullmatch(r"tte[0-9a-f]{6,}(?:t?00)?", family(name)):
+            candidates.setdefault(name, []).append(span)
+    for group in candidates.values():
+        chars = [char for span in group for char in span["chars"]]
+        decoded = [legacy_char(char["c"]) for char in chars]
+        clefs = [char["origin"] for char, c in zip(chars, decoded) if c in ("&", "?")]
+        if not clefs:
+            continue
+        # Keep real Unicode intact. Only convert high bytes when the PDF
+        # exposes MacRoman character codes (e.g. CF for a black notehead).
+        if not any(c in ("œ", "˙") for c in decoded):
+            # A raw WinAnsi 0x9C also encodes œ. Do not decode it as
+            # MacRoman ú when it is the only notehead encoding.
+            codes = [ord(char["c"]) for char in chars]
+            if any(c in (0x9C, 0xF09C) for c in codes) and 0xCF not in codes:
+                decoded = ["œ" if c in (0x9C, 0xF09C) else value
+                           for c, value in zip(codes, decoded)]
+            else:
+                decoded = [legacy_char(char["c"], True) for char in chars]
+        heads = [char["origin"] for char, c in zip(chars, decoded) if c in ("œ", "˙", "w")]
+        if not heads:
+            continue
+        if len(heads) < 3 or all(c not in ("œ", "˙") for c in decoded):
+            # Sparse pages can contain a single whole note. Require a clef
+            # at the staff start and at least one head on that same staff.
+            if not any(any(s.left <= x < s.left+4*s.gap and
+                           min(abs(y-s.top-k*s.gap) for k in (1, 3)) < .5*s.gap
+                           for x, y in clefs)
+                       and any(s.left+4*s.gap < x < s.right and -5 < (y-s.top)/s.gap < 7
+                               for x, y in heads) for s in staves):
+                continue
+        for span in group:
+            span["font"] = "OpusStd"
+        for char, c in zip(chars, decoded):
+            char["c"] = c
 
 
 def music_span(span):
@@ -65,8 +101,7 @@ def symbols_from_spans(spans):
             symbol = SMUFL.get(code) or UNICODE.get(c)
             if symbol is None and font in LEGACY:
                 # Windows symbol fonts sometimes retain the original byte at F000.
-                if 0xF020 <= code <= 0xF0FF:
-                    c = bytes([code - 0xF000]).decode('mac_roman')
+                c = legacy_char(c)
                 symbol = "™" if c == "." and font in FINALE else c
                 if (c == "√" and font == "maestro") or (c == "“" and font == "opusspecial"):
                     symbol = "8va"

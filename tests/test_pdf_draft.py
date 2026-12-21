@@ -1,5 +1,6 @@
 import unittest
 
+from gyetojeong_file.pdf_score import needs_piano_draft
 from gyetojeong_file.pdf_draft import prepare_draft, estimate
 from gyetojeong_file.pdf_notes import Staff, header, meter_at, note_heads
 from gyetojeong_file.pdf_symbols import recover_music_fonts, symbols_from_spans
@@ -25,6 +26,36 @@ class DraftTests(unittest.TestCase):
         score = [span('&'), span('œœ˙')]
         recover_music_fonts(score)
         self.assertEqual([c for _, _, c in symbols_from_spans(score)], list('&œœ˙'))
+
+    def test_anonymous_legacy_encodings(self):
+        for text, expected in [('&ÏÏúÎ', '&œœ˙Œ'), ('&œœ˙Ó', '&œœ˙Ó'),
+                               ('\uf026\uf0cf\uf0cf\uf0fa', '&œœ˙'), ('&\uf09c\uf09c\uf09c', '&œœœ')]:
+            with self.subTest(text=text):
+                spans = [dict(font='ABCDEF+TTEABCDEF0t00',
+                              chars=[dict(c=c, origin=(20, 30)) for c in text])]
+                recover_music_fonts(spans)
+                self.assertEqual(''.join(c for _, _, c in symbols_from_spans(spans)), expected)
+
+    def test_sparse_subset_requires_staff_positions(self):
+        staff = Staff(10, 300, 80, 10)
+        spans = [dict(font='TTE123456t00', chars=[dict(c='&', origin=(15, 110)),
+                                                 dict(c='w', origin=(70, 105))])]
+        recover_music_fonts(spans)
+        self.assertFalse(list(symbols_from_spans(spans)))
+        recover_music_fonts(spans, [staff])
+        self.assertEqual(list(symbols_from_spans(spans)), [(15, 110, '&'), (70, 105, 'w')])
+
+    def test_automatic_draft_only_for_connected_staff_timing_issues(self):
+        bar = dict(meter='3/4', rhythm='ok')
+        system = dict(paired=True, meter='3/4', measures=[bar])
+        self.assertFalse(needs_piano_draft([system]))
+        bar['meter'] = '2/4'
+        self.assertTrue(needs_piano_draft([system]))
+        bar.update(meter='3/4', rhythm='mismatch')
+        self.assertTrue(needs_piano_draft([system]))
+        self.assertFalse(needs_piano_draft([dict(system, paired=False)]))
+        bar['meter'] = '6/8'
+        self.assertFalse(needs_piano_draft([system]))
 
     def test_voice_reduction_and_time_change(self):
         def note(x, length, up=True, measure=1):
