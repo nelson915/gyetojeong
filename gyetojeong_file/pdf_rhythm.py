@@ -97,6 +97,33 @@ def apply_triplets(events, words, top, gap, meter):
             events[j]["triplet"] = True
 
 
+def align_seconds(notes, stems, gap):
+    """Seconds in a chord can straddle a single stem. Verify both endpoints."""
+    columns = []
+    for note in notes:
+        if (not columns or note["measure"] != columns[-1][0]["measure"]
+                or note["x"]-columns[-1][0]["x"] > .1*gap):
+            columns.append([])
+        columns[-1].append(note)
+    for left, right in zip(columns, columns[1:]):
+        a, b = left[0], right[0]
+        if (a["measure"] != b["measure"] or not 1.05*gap < b["x"]-a["x"] < 1.4*gap
+                or a["symbol"] not in ("œ", "˙") or any(n["symbol"] != a["symbol"] for n in left+right)
+                or not any(.4*gap < abs(u["y"]-v["y"]) < .6*gap for u in left for v in right)):
+            continue
+        top = min(n["y"] for n in left+right)
+        bottom = max(n["y"] for n in left+right)
+        if not any(abs(r.x0-b["x"]) < .15*gap and
+                   ((abs(r.y0-top) < .35*gap and r.y1 > bottom+gap)
+                    or (abs(r.y1-bottom) < .35*gap and r.y0 < top-gap))
+                   for r in stems):
+            continue
+        for note in left+right:
+            note["dot_origin"] = b["x"]
+        for note in right:
+            note["x"] = a["x"]
+
+
 def highest_notes(notes, gap):
     """Keep the upper note of a vertical chord and share the stem duration."""
     result = []
@@ -120,12 +147,12 @@ def read_system(system, drawings, glyphs, words=()):
         r = d["rect"]
         if r.y1 < top-6*g or r.y0 > top+10*g:
             continue
-        if d["type"] == "s" and r.width < .1*g and 1.8*g < r.height < 8*g:
+        if d["type"] == "s" and r.width < .1*g and 1.8*g < r.height < 10*g:
             stems.append(r)
         if (d["type"] == "f" and r.width > .8*g and .35*g <= r.height < 6*g
                 and all(item[0] in ("l", "re") for item in d["items"])):
             beams.append(r)
-    marks = [(x, y, c) for x, y, c in glyphs if top-4*g < y < top+8*g]
+    marks = [(x, y, c) for x, y, c in glyphs if top-6*g < y < top+8*g]
     # 반주나 다음 단에 속한 기호는 실제 오선 가까이 있는 것만 사용한다.
     rests = []
     words = list(words) + [(x, y, x+g, y, "3") for x, y, c in marks if c == "triplet"]
@@ -141,13 +168,15 @@ def read_system(system, drawings, glyphs, words=()):
     system["rests"] = rests
     for n in system["notes"]:
         n.update(kind="note", beats=read_length(n, stems, beams, marks, g))
+    align_seconds(system["notes"], stems, g)
     system["notes"] = highest_notes(system["notes"], g)
     for bar in system["measures"]:
         events = sorted((n for n in system["notes"] + rests if n["measure"] == bar["number"]),
                         key=lambda n: n["x"])
         for i, n in enumerate(events):
             limit = events[i+1]["x"] if i+1 < len(events) else bar["right"]
-            dots = [x for x, y, c in marks if c == "™" and 1.1*g < x-n["x"] < 2.65*g
+            origin = n.get("dot_origin", n["x"])
+            dots = [x for x, y, c in marks if c == "™" and 1.1*g < x-origin < 2.65*g
                     and x < limit and abs(y-n["y"]) < .65*g]
             n["dotted"] = bool(dots)
             if dots and n["beats"] is not None:

@@ -127,6 +127,17 @@ def header(staff, glyphs, meter):
     return key, meter, end
 
 
+def split_barlines(staves, rects):
+    """Include the upper segment of a barline spanning a piano staff pair."""
+    for upper, lower in zip(staves, staves[1:]):
+        if not lower.accompaniment or upper.accompaniment:
+            continue
+        for r in rects:
+            if (r.width < .5*upper.gap and abs(r.y0-upper.top) < .08*upper.gap
+                    and abs(r.y1-lower.top-4*lower.gap) < .08*lower.gap):
+                yield type(r)(r.x0, upper.top, r.x1, upper.top+4*upper.gap)
+
+
 def boundaries(staff, rects, start):
     gap = staff.gap
     # 음표 기둥을 제외하고 겹세로줄과 도돌이표의 선을 하나로 묶는다.
@@ -201,11 +212,26 @@ def page_drawings(page):
             yield drawing
 
 
-def extract(path):
+def apply_ottava(staff, notes, glyphs, rects):
+    """Read a Maestro 8va with a horizontal extension above this staff."""
+    g = staff.gap
+    for x, y, symbol in glyphs:
+        if symbol != "8va" or not 2*g < staff.top-y < 10*g:
+            continue
+        ends = [r.x1 for r in rects if r.height < .1*g and r.width > g
+                and x+g < r.x0 < x+5*g and abs(r.y0-y) < g]
+        if ends:
+            for note in notes:
+                if x <= note["x"] <= max(ends):
+                    note["written"] = note["written"][0] + str(int(note["written"][1:])+1)
+
+
+def extract(path, on_system=None):
     import pymupdf
     with pymupdf.open(path) as doc:
-        return extract_pages((page.rect.width, list(page_drawings(page)), page.get_text("words"),
-                              page_spans(page)) for page in doc)
+        pages = ((page.rect.width, list(page_drawings(page)), page.get_text("words"),
+                  page_spans(page)) for page in doc)
+        return extract_pages(pages, on_system)
 
 
 def extract_pages(pages, on_system=None):
@@ -218,6 +244,7 @@ def extract_pages(pages, on_system=None):
         curves = [d["rect"] for d in drawings if any(i[0] == "c" for i in d["items"])]
         glyphs = list(symbols_from_spans(spans))
         staves = list(detect_staves(rects, width, glyphs))
+        rects += list(split_barlines(staves, rects))
         melody = [s for s in staves if not s.accompaniment]
         if not melody:
             raise ValueError(f"{page_number}쪽에서 벡터 오선을 찾지 못했습니다.")
@@ -235,6 +262,7 @@ def extract_pages(pages, on_system=None):
             if not systems and labels.get(1) == 1 and 0 not in labels:
                 next_bar = 0
             notes = list(note_heads(staff, glyphs, staves))
+            apply_ottava(staff, notes, glyphs, rects)
             measures = []
             for i, (left, right) in enumerate(zip(bounds, bounds[1:])):
                 bar = next_bar + i

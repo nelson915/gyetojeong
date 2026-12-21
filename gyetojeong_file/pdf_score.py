@@ -122,8 +122,7 @@ def source_points(images, positions, locations):
 
 
 def generate(path, instrument="정악", shift=0, title=None, pdf=True):
-    systems = extract(path)
-    annotate(path, systems)
+    systems = extract(path, annotate_system)
     return assemble(path, systems, lambda locations: staff_images(path, systems, locations),
                     instrument, shift, title, pdf)
 
@@ -135,8 +134,14 @@ def assemble(path, systems, make_source, instrument, shift, title, pdf=False):
         if meter not in METERS or s["meter"] != meter:
             raise ValueError("박자표를 확인하세요. 한 곡에 한 박자표를 지원합니다.")
         for bar in s["measures"]:
-            if bar["review"] or bar["rhythm"] not in ("pickup", "ok"):
-                raise ValueError(f"{s['page']}쪽 {bar['number']}마디 번호와 박자를 확인하세요.")
+            location = f"{s['page']}쪽 {s['system']}단 {bar['number']}마디"
+            if bar["review"]:
+                raise ValueError(f"{location}에서 인쇄된 마디 번호 {bar['printed']}와 순서가 다릅니다.")
+            if bar["rhythm"] not in ("pickup", "ok"):
+                if bar["beats"] is None:
+                    raise ValueError(f"{location}에서 음표 길이를 읽지 못했습니다. 기둥과 화음을 확인하세요.")
+                raise ValueError(f"{location}의 {meter}박자에서 4분음표 기준 "
+                                 f"{bar['expected']:g}박 중 {bar['beats']:g}박을 읽었습니다.")
     order = play_order(bars)
     locations = []
     book = save_workbook(path, systems, order, locations)

@@ -36,6 +36,13 @@ def sample_pdf(font_name="OpusStd"):
             page.draw_line((339, 80), (339, 120))
         else:
             marks.append((158, 120, 'w'))
+        if font_name == 'OpaqueSubset':
+            # The piano barline crosses both staves in one stroke.
+            for y in range(160, 201, 10):
+                page.draw_line((20, y), (340, y), width=.5)
+            for x in (20, 200, 340):
+                page.draw_line((x, 80), (x, 200))
+            marks.append((258, 110, 'w'))
         for x, y, c in marks:
             page.insert_text((x, y), c, fontsize=12)
         font = page.get_fonts()[0][0]
@@ -107,7 +114,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
         page.wait_for_function("document.querySelector('#submit').disabled === false")
         assert not page.inner_text('#status'), page.inner_text('#status')
         state = json.loads(editor.locator('#state').text_content())
-        assert [(n['pitch'], n['ticks']) for n in state['events']] == [(64, 16)]
+        expected = [(64, 16)] if font == 'OpusStd' else [(64, 16), (67, 16)]
+        assert [(n['pitch'], n['ticks']) for n in state['events']] == expected
         assert state['source']['images']['1-1'].startswith('iVBOR')
         editor.locator('#home').click()
         page.wait_for_selector('iframe', state='detached')

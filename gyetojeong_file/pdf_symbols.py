@@ -52,5 +52,7 @@ def symbols_from_spans(spans):
                 if 0xF020 <= code <= 0xF0FF:
                     c = bytes([code - 0xF000]).decode('mac_roman')
                 symbol = "™" if c == "." and font in FINALE else c
+                if c == "√" and font == "maestro":
+                    symbol = "8va"
             if symbol:
                 yield (*char['origin'], symbol)
