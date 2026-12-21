@@ -233,6 +233,8 @@ def save_workbook(path, systems, order=None, locations=None):
                     and event["midi"] == previous["midi"])
             previous = event
             review = "음표 중심이 오선 기준 위치에서 벗어났습니다." if event.get("review") else None
+            if event.get("estimated"):
+                review = "그림에서 추정한 음높이와 길이입니다. 원본을 확인하세요."
             if event.get("chord"):
                 review = "화음에서 가장 높은 음을 선택했습니다. 원본을 확인하세요."
             if tied:

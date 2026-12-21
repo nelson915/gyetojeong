@@ -54,7 +54,7 @@ onmessage = async ({data:{buffer, options}}) => {
                          : '악보를 열 수 없습니다. 파일 형식과 네트워크 연결을 확인해 주세요.';
     const detail=reason?.[1];
     postMessage({error:pdf && detail?.includes('벡터 오선') ?
-      '오선을 찾지 못했어요. 표지를 제외한 디지털 악보를 선택하세요. 스캔 PDF는 설치판에서 열어 주세요.' :
+      '오선을 찾지 못했어요. 표지를 제외한 디지털 악보를 선택하세요. 단선율은 그림 판독을 선택하거나 설치판에서 열어 주세요.' :
       detail || fallback});
   } finally {
     result?.destroy();

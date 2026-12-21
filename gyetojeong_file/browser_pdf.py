@@ -42,6 +42,9 @@ def convert_pdf(reader, path, options):
 
     def capture(system, spans, glyphs, rects, words):
         annotate_system(system, spans, glyphs, rects, words)
+        capture_image(system)
+
+    def capture_image(system):
         staff = system["staff"]
         gap, top = staff["gap"], staff["top"]
         key = f"{system['page']}-{system['system']}"
@@ -52,7 +55,16 @@ def convert_pdf(reader, path, options):
         images[key] = base64.b64encode(png.to_py()).decode("ascii")
         positions[key] = (left, right-left, gap)
 
-    systems = extract_pages(pages(reader), capture)
+    if options.get("imageMeter"):
+        from gyetojeong_file.pdf_pixels import extract_images
+
+        def render(index):
+            raster = reader.raster(index)
+            return bytes(raster.pixels.to_py()), raster.width, raster.scale
+
+        systems = extract_images(reader.count(), render, options, capture_image)
+    else:
+        systems = extract_pages(pages(reader), capture)
     book = assemble(path, systems, lambda points: source_points(images, positions, points),
                     options["instrument"], int(options["shift"]), options["title"])
     return book.with_name(book.stem + "_정간보.html").read_bytes()

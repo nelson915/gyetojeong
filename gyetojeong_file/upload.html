@@ -110,7 +110,18 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
 <span class="pick">파일 선택</span>
 <input type="file" id="file" aria-label="악보 파일 선택" required accept=".musicxml,.mxl,.xml,.pdf,.jpg,.jpeg,.png,.xlsx">
 </label>
-<p id="pdfInfo" hidden style="margin-top:10px;font-size:14px">디지털 PDF의 맨 위 선율을 읽어요. Bravura·Leland 등 SMuFL 표준 글꼴과 OpusStd·Maestro 등의 높은음자리표 악보를 최대 30쪽까지 지원해요. 스캔본은 설치판에서 열어 주세요.</p>
+<p id="pdfInfo" hidden style="margin-top:10px;font-size:14px">디지털 PDF의 맨 위 선율을 읽어요. Bravura·Leland 등 SMuFL 표준 글꼴과 OpusStd·Maestro 등의 높은음자리표 악보를 최대 30쪽까지 지원해요. 글꼴을 읽지 못하면 아래 그림 판독을 시도해 보세요.</p>
+<div id="pixelOptions" hidden>
+<label>PDF 판독 방식<select name="imageMeter">
+<option value="">기본 · 디지털 악보</option>
+<option value="4/4">그림 판독 · 4/4박자</option>
+<option value="3/4">그림 판독 · 3/4박자</option>
+<option value="2/4">그림 판독 · 2/4박자</option>
+</select></label>
+<div id="pixelDetails" hidden>
+<label>원본 조표<select name="imageKey"><option value="0">조표 없음</option></select></label>
+<p style="font-size:14px">실험 기능 · 수평으로 선명한 높은음자리표 단선율 PDF 10쪽까지. 2분·4분·연결된 8분음표를 읽어요. 쉼표, 임시표, 점음표, 화음, 반복은 지원하지 않아요. 변환 후 율명을 눌러 원본과 대조하세요.</p>
+</div></div>
 <button type="button" class="demo" id="demo"><svg viewBox="0 0 24 24"><path d="M9 17V5l12-3v13M9 9l12-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/></svg>두 손 피아노 예제 열기<svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
 </section>
 <section>
@@ -154,9 +165,9 @@ if(standalone){
   file.accept='.pdf,.musicxml,.mxl,.xml,.xlsx';
   $('#formats').textContent='PDF · MusicXML · MXL · XLSX';
   fields.mode.querySelector('[value=scan]').remove();
-  $('#privacy').innerHTML='악보는 이 기기에서만 처리됩니다. 스캔 PDF·사진은 <a href="https://github.com/nelson915/gyetojeong#readme" target="_blank" rel="noopener">설치판</a>을 이용하세요.';
+  $('#privacy').innerHTML='악보는 이 기기에서만 처리됩니다. 복잡한 스캔 PDF·사진은 <a href="https://github.com/nelson915/gyetojeong#readme" target="_blank" rel="noopener">설치판</a>을 이용하세요.';
   $('dialog').insertAdjacentHTML('beforeend','<p>PDF 판독기 · <a href="runtime/MuPDF-LICENSE.txt">MuPDF AGPLv3</a> · <a href="https://github.com/ArtifexSoftware/mupdf/tree/1.28.6">MuPDF 소스</a> · <a href="pdf-reader.js">연결 코드</a></p>');
-  $('#limits').textContent='처음 변환할 때 약 16MB의 도구를 내려받습니다. PDF 선택 시 약 10MB를 추가로 받습니다. SMuFL·OpusStd·Maestro 등으로 만든 디지털 악보의 맨 위 높은음자리표 선율만 읽습니다. 스캔 PDF와 사진은 설치판에서 이용하세요.';
+  $('#limits').textContent='처음 변환할 때 약 16MB의 도구를 내려받습니다. PDF 선택 시 약 10MB를 추가로 받습니다. SMuFL·OpusStd·Maestro 등으로 만든 디지털 악보의 맨 위 높은음자리표 선율만 읽습니다. 간단한 스캔 PDF는 그림 판독을, 사진과 복잡한 악보는 설치판을 이용하세요.';
 }
 $('#formats').textContent+=' · 최대 '+maxSize+'MB';
 $('#how').onclick=()=>$('dialog').showModal();
@@ -166,6 +177,8 @@ $('#plus').onclick=()=>fields.shift.stepUp();
 function update(){
   const pdf=standalone&&/\.pdf$/i.test(file.files[0]?.name);
   $('#pdfInfo').hidden=!pdf;
+  $('#pixelOptions').hidden=!/\.pdf$/i.test(file.files[0]?.name)||fields.mode.value!=='solo';
+  $('#pixelDetails').hidden=!fields.imageMeter.value;
   fields.mode.disabled=pdf;
   $('#voice').hidden=!['1','2'].includes(fields.mode.value);
   $('#part').hidden=pdf||/\.xlsx$/i.test(file.files[0]?.name);
@@ -175,12 +188,17 @@ file.onchange=()=>{
   $('#filename').textContent=name||'악보 파일을 여기에 놓으세요';
   $('.pick').textContent=name?'파일 변경':'파일 선택';
   fields.mode.value=/\.(png|jpe?g)$/i.test(name)&&!standalone?'scan':'solo';
+  fields.imageMeter.value='';
+  fields.imageKey.value='0';
   fields.part.value=fields.voice.value='';
   statusLine.textContent='';
   update();
 };
 file.ondragover=()=>$('.drop').classList.add('over');
 file.ondragleave=file.ondrop=()=>$('.drop').classList.remove('over');
+for(const sign of [1,-1]) for(let n=1;n<=7;n++)
+  fields.imageKey.add(new Option((sign===1?'♯':'♭')+' '+n+'개',String(sign*n)));
+fields.imageMeter.onchange=update;
 fields.mode.onchange=update;
 update();
 let worker;
@@ -243,6 +261,10 @@ async function start(example){
       await openScore(new File([await response.blob()],'두 손.musicxml'),{...options,mode:'1'});
     }else{
       options.title=fields.title.value.trim();
+      if(!$('#pixelOptions').hidden && fields.imageMeter.value){
+        options.imageMeter=fields.imageMeter.value;
+        options.imageKey=fields.imageKey.value;
+      }
       for(const key of ['part','voice']) if(!fields[key].parentElement.hidden) options[key]=fields[key].value.trim();
       await openScore(file.files[0],options);
     }

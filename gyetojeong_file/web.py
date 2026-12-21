@@ -29,7 +29,13 @@ def preview(path, options):
         book = path
     elif suffix == ".pdf" and mode == "solo":
         from gyetojeong_file import pdf_score
-        book = pdf_score.generate(path, **settings)
+        if options.get("imageMeter"):
+            from gyetojeong_file.pdf_pixels import extract_file
+            systems = extract_file(path, options)
+            book = pdf_score.assemble(path, systems, lambda loc: pdf_score.staff_images(path, systems, loc),
+                                      **settings)
+        else:
+            book = pdf_score.generate(path, **settings)
     else:
         if suffix in (".pdf", ".jpg", ".jpeg", ".png"):
             try:

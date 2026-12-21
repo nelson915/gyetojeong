@@ -11,6 +11,9 @@ from zipfile import ZipFile
 import pymupdf
 from playwright.sync_api import sync_playwright
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tests.test_pdf_pixels import score as pixel_score
+
 site = Path(sys.argv[1]).resolve()
 examples = Path(__file__).resolve().parents[1] / 'examples'
 
@@ -116,6 +119,20 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     notes = json.loads(editor.locator('#state').text_content())['events']
     assert [(n['pitch'], round(n['ticks']*6)) for n in notes] == [
         (71, 8), (71, 8), (71, 8), (None, 72)]
+    editor.locator('#home').click()
+    page.wait_for_selector('iframe', state='detached')
+    page.set_input_files('#file', dict(name='scan.pdf', mimeType='application/pdf',
+                                       buffer=pixel_score(raster=True)))
+    page.select_option('[name=imageMeter]', '2/4')
+    page.select_option('[name=imageKey]', '1')
+    page.click('#submit')
+    page.wait_for_function("document.querySelector('#submit').disabled === false")
+    assert not page.inner_text('#status'), page.inner_text('#status')
+    state = json.loads(editor.locator('#state').text_content())
+    assert [(n['pitch'], n['ticks']) for n in state['events']] == [
+        (66, 4), (69, 4), (67, 4), (66, 2), (64, 2)]
+    assert all(n['review'] for n in state['events'])
+    assert len(state['source']['points']) == 5
     editor.locator('#home').click()
     page.wait_for_selector('iframe', state='detached')
     page.set_input_files('#file', examples / '두손.musicxml')

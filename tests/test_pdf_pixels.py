@@ -1,0 +1,70 @@
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pymupdf
+
+from gyetojeong_file.pdf_pixels import extract_file
+from gyetojeong_file.web import preview
+
+
+def score(raster=False, count=1):
+    """No embedded text. The last stem has the same extent as a barline."""
+    with pymupdf.open() as doc:
+        for _ in range(count):
+            page = doc.new_page(width=360, height=220)
+            for y in range(80, 121, 10):
+                page.draw_line((20, y), (340, y), width=.8)
+            for x in (165, 340):
+                page.draw_line((x, 80), (x, 120))
+            for x, y, end in [(70, 115, 80), (120, 105, 70), (200, 110, 75),
+                              (250, 115, 80), (300, 120, 80)]:
+                page.draw_oval((x-12, y-5, x, y+5), fill=(0, 0, 0), width=.5)
+                page.draw_line((x, y), (x, end))
+            page.draw_rect((250, 80, 300, 85), color=None, fill=(0, 0, 0))
+        if not raster:
+            return doc.tobytes()
+        with pymupdf.open() as scan:
+            for page in doc:
+                pix = page.get_pixmap(matrix=pymupdf.Matrix(3, 3))
+                scan.new_page(width=360, height=220).insert_image(page.rect, stream=pix.tobytes())
+            return scan.tobytes(deflate=True)
+
+
+class PixelReader(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name)/'melody.pdf'
+
+    def test_outlines_and_scan(self):
+        for raster in (False, True):
+            with self.subTest(raster=raster):
+                self.path.write_bytes(score(raster, 2))
+                systems = extract_file(self.path, dict(imageMeter='2/4', imageKey='1'))
+                self.assertEqual([bar['number'] for s in systems for bar in s['measures']],
+                                 [1, 2, 3, 4])
+                for system in systems:
+                    self.assertEqual([(n['midi'], n['beats']) for n in system['notes']],
+                                     [(66, 1), (69, 1), (67, 1), (66, .5), (64, .5)])
+                self.assertIn('그림에서 추정'.encode(), preview(self.path, dict(imageMeter='2/4')))
+
+    def test_hollow_head_down_stem_and_flat(self):
+        with pymupdf.open() as pdf:
+            page = pdf.new_page(width=360, height=220)
+            for y in range(80, 121, 10):
+                page.draw_line((20, y), (340, y), width=.8)
+            page.draw_oval((120, 95, 132, 105), width=2)
+            page.draw_line((120, 100), (120, 135))
+            pdf.save(self.path)
+        system, = extract_file(self.path, dict(imageMeter='2/4', imageKey='-1'))
+        note, = system['notes']
+        self.assertEqual((note['midi'], note['beats']), (70, 2))
+
+    def test_wrong_meter_and_page_limit(self):
+        self.path.write_bytes(score())
+        with self.assertRaisesRegex(ValueError, '1쪽 1단 1마디에서 2박'):
+            extract_file(self.path, dict(imageMeter='3/4'))
+        self.path.write_bytes(score(count=11))
+        with self.assertRaisesRegex(ValueError, '10쪽'):
+            extract_file(self.path, dict(imageMeter='2/4'))
