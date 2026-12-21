@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl, urlsplit
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
-from gyetojeong_file import musicxml, pdf_score
+from gyetojeong_file import musicxml
 from gyetojeong_file.gyetojeong import BASE, ORNAMENTS, Event, convert, export_hwpx
 
 FOLDER = Path(__file__).parent
@@ -28,6 +28,7 @@ def preview(path, options):
         convert(path, **settings)
         book = path
     elif suffix == ".pdf" and mode == "solo":
+        from gyetojeong_file import pdf_score
         book = pdf_score.generate(path, **settings)
     else:
         if suffix in (".pdf", ".jpg", ".jpeg", ".png"):
@@ -79,6 +80,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             self.reply((FOLDER / "upload.html").read_bytes())
+        elif self.path == "/landscape.svg":
+            self.reply((FOLDER / "landscape.svg").read_bytes(), mime="image/svg+xml")
         elif self.path == "/yul.otf":
             self.reply((FOLDER / "yul.otf").read_bytes(), mime="font/otf")
         elif self.path == "/demo":

@@ -10,7 +10,7 @@ from zipfile import BadZipFile, ZipFile
 from openpyxl import Workbook
 
 from gyetojeong_file.gyetojeong import BASE, METERS, convert, parse_event
-from gyetojeong_file.pdf_score import play_order
+from gyetojeong_file.repeats import play_order
 
 
 def xml(data):

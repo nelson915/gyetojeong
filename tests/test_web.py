@@ -31,7 +31,7 @@ class UploadTests(unittest.TestCase):
             page.goto(home)
             page.set_input_files("#file", FOLDER.parent / "examples/두손.musicxml")
             page.select_option("[name=mode]", "2")
-            page.select_option("[name=instrument]", "산조")
+            page.check('[name=flute][value=산조]')
             page.fill("[name=shift]", "12")
             page.click("button[type=submit]")
             page.wait_for_selector("article")
