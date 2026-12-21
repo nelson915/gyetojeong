@@ -12,7 +12,7 @@ import pymupdf
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tests.test_pdf_pixels import piano_picture, score as pixel_score
+from tests.test_pdf_pixels import chord_picture, piano_picture, score as pixel_score
 
 site = Path(sys.argv[1]).resolve()
 examples = Path(__file__).resolve().parents[1] / 'examples'
@@ -200,6 +200,16 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
         assert editor.locator('#original img').evaluate('(img)=>img.naturalWidth') > 0
         page.go_back()
         page.wait_for_selector('iframe', state='detached')
+    page.set_input_files('#file', dict(name='chords.png', mimeType='image/png',
+                                       buffer=chord_picture('png')))
+    page.click('#submit')
+    page.wait_for_function("document.querySelector('#submit').disabled === false")
+    assert not page.inner_text('#status'), page.inner_text('#status')
+    state = json.loads(editor.locator('#state').text_content())
+    assert [(n['pitch'], n['ticks']) for n in state['events']] == [
+        (74, 4), (71, 4), (76, 4), (72, 4), (79, 8), (76, 8)]
+    page.go_back()
+    page.wait_for_selector('iframe', state='detached')
     page.set_input_files('#file', dict(name='invalid.png', mimeType='image/png', buffer=b'bad'))
     page.click('#submit')
     page.wait_for_function("document.querySelector('#submit').disabled === false")

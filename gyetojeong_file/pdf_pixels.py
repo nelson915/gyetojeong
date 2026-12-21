@@ -101,6 +101,20 @@ def read_marks(rows, staff):
             size += len(band)
         return total/max(1, size)
 
+    def head_score(center, y, side):
+        fill = density(center, y, .94, .86)
+        if fill < .15:
+            return 0
+        outside = density(center+side*.94*g, y, .36, .7)
+        # A hollow head can have more ink at the rim than in the middle.
+        balance = min(density(center, y+d*.43*g, .65, .24) for d in (-1, 1))
+        if fill < .45:
+            balance = max(min(density(center, y+(shift+d*.46)*g, .65, .24)
+                              for d in (-1, 1)) for shift in (-.08, 0, .08))
+        if fill < .45 and balance < .18:
+            return 0
+        return fill-outside+.4*balance
+
     def whole_note(left, right):
         # Search only an otherwise empty measure. A whole note is a wide
         # oval with white space in its centre, including across a staff line.
@@ -129,7 +143,7 @@ def read_marks(rows, staff):
             if bars[-1]+g < x < staff.right-g:
                 bars.append(x)
             continue
-        if not 2.7*g <= b-a <= 6.5*g:
+        if not 2.7*g <= b-a <= 8.5*g:
             continue
         # A rising stem ends on the right of a head, a falling one on the left.
         choices = []
@@ -137,19 +151,25 @@ def read_marks(rows, staff):
             center = x+side*.58*g
             for offset in (-.35, 0, .35):
                 y = top+round(((end-top)/g+offset)*2)*g/2
-                fill = density(center, y, .94, .86)
-                if fill < .32:
-                    continue
-                outside = density(center+side*.94*g, y, .36, .7)
-                # A hollow head can have more ink at the rim than in the middle.
-                balance = min(density(center, y+d*.36*g, .65, .26) for d in (-1, 1))
-                score = fill-outside+.3*balance
+                score = head_score(center, y, side)
                 choices.append((score, center, y, tip, side))
         if not choices:
             continue
         score, cx, cy, tip, side = max(choices)
         if score < .3:
             continue
+        # On an up-stem chord the bottom head anchors the stem. Search
+        # upwards on the staff grid, leaving room for the flag at the tip.
+        if side == -1:
+            bottom = cy
+            for step in range(2, 14):
+                y = bottom-step*g/2
+                if y < tip+1.65*g:
+                    break
+                candidate = head_score(cx, y, side)
+                if (candidate >= .28 and
+                        candidate > head_score(cx, y+.5*g, side)):
+                    cy = y
         # Antialiasing can darken the opening in a low-resolution half note.
         hollow = density(cx, cy, .44, .38) < .6
         # A connecting beam continues to one side beyond the stem.
@@ -166,7 +186,13 @@ def read_marks(rows, staff):
 
         if any(isolated_dot(cx+d*g) for d in (.95, 1.1, 1.25, 1.4, 1.55, 1.7, 1.85)):
             beats *= 1.5
-        notes.append((cx-.6*g, cy, beats))
+        # Stacked heads can form a second vertical along the opposite rim.
+        mark = (cx-.6*g, cy, beats)
+        if notes and abs(notes[-1][0]-mark[0]) < .35*g:
+            if cy < notes[-1][1]:
+                notes[-1] = mark
+        else:
+            notes.append(mark)
     bars.append(staff.right)
     for left, right in zip(bars, bars[1:]):
         if not any(left <= n[0] < right for n in notes):

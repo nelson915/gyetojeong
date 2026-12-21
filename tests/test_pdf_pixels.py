@@ -47,6 +47,27 @@ def piano_picture(extension, connected=True):
         return page.get_pixmap(matrix=pymupdf.Matrix(3, 3)).tobytes(extension)
 
 
+def chord_picture(extension):
+    """One shared stem per beat or half note, including wide intervals."""
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=480, height=250)
+        for top in (60, 160):
+            for y in range(top, top+33, 8):
+                page.draw_line((20, y), (460, y), width=1)
+        for x in (20, 250, 460):
+            page.draw_line((x, 60), (x, 192))
+        for x, heads, tip in [(80, [68, 104], 48), (125, [76, 104], 56),
+                              (170, [64, 92], 44), (215, [72, 92], 52),
+                              (300, [56, 64, 72], 100), (400, [64, 76, 92], 44)]:
+            up = tip < heads[0]
+            cx = x-5 if up else x+5
+            for y in heads:
+                page.draw_oval((cx-5, y-4, cx+5, y+4),
+                               fill=(0, 0, 0) if x < 250 else None, width=.5 if x < 250 else 1.5)
+            page.draw_line((x, heads[-1] if up else heads[0]), (x, tip))
+        return page.get_pixmap(matrix=pymupdf.Matrix(3, 3)).tobytes(extension)
+
+
 class PixelReader(unittest.TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
@@ -76,6 +97,13 @@ class PixelReader(unittest.TestCase):
         system, = extract_file(self.path, dict(imageMeter='2/4', imageKey='-1'))
         note, = system['notes']
         self.assertEqual((note['midi'], note['beats']), (70, 2))
+
+    def test_top_of_shared_stem_chords(self):
+        for ext in ("png", "jpg"):
+            pix = pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.Pixmap(chord_picture(ext)))
+            system, = read_page(pix.samples, pix.width, 1, 1, 1, "4/4", 0)
+            self.assertEqual([(n["midi"], n["beats"]) for n in system["notes"]],
+                             [(74, 1), (71, 1), (76, 1), (72, 1), (79, 2), (76, 2)])
 
     def test_piano_layout(self):
         for connected, mode in [(True, "auto"), (False, "upper")]:
