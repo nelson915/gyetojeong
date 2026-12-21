@@ -2,7 +2,7 @@
 from math import isclose
 from statistics import median
 
-from gyetojeong_file.pdf_rhythm import check_measure, timeline
+from gyetojeong_file.pdf_rhythm import apply_triplets, check_measure, record_graces, timeline
 
 
 def separated_melody(notes, target, gap):
@@ -64,6 +64,22 @@ def upper_voice(events, target, gap=None):
     return events
 
 
+def upper_triplets(events, bar, staff, bitmap=False):
+    """Retry printed triplets on a distinct up-stem part only."""
+    upper = [n for n in events if n["kind"] == "note" and
+             (n.get("stem") == "up" or n["symbol"] == "˙")]
+    lower = [n for n in events if n not in upper]
+    g = staff["gap"]
+    if (len(upper) < 3 or not lower or not any(n.get("stem") == "down" for n in lower)
+            or any(n.get("lyric") or n["kind"] == "rest" for n in lower)
+            or upper[0]["x"]-events[0]["x"] > 1.4*g
+            or max(n["y"] for n in upper) >= min(n["y"] for n in lower)):
+        return events
+    apply_triplets(upper, bar["triplet_labels"], staff["top"], g, bar["meter"],
+                   .65*g if bitmap else 0)
+    return upper if any(n.get("triplet") for n in upper) else events
+
+
 def estimate(events, target):
     """Use the remaining time for missing values, then quantize cumulative onsets."""
     missing = [e for e in events if not e["beats"]]
@@ -109,14 +125,20 @@ def prepare_draft(systems):
             if bar["review"]:
                 issues.append("인쇄된 마디 번호 확인")
             if bar["rhythm"] not in ("ok", "pickup"):
+                original_bar = events
                 normal = [e for e in events if not e.get("grace")]
                 if normal and len(normal) != len(events):
                     events = normal
-                    issues.append("꾸밈음 생략")
                 voice = upper_voice(events, bar["expected"], system.get("staff", {}).get("gap"))
+                if voice is events and bar.get("triplet_labels"):
+                    voice = upper_triplets(events, bar, system["staff"], system.get("bitmap"))
                 if len(voice) < len(events):
                     issues.append("위 성부 선택")
                 events = voice
+                if normal and len(normal) < len(original_bar):
+                    record_graces(original_bar, events)
+                    if not any(n.get("grace_pitches") for n in events):
+                        issues.append("꾸밈음 생략")
                 if any(not e["beats"] for e in events) or not isclose(
                         sum(e["beats"] for e in events), bar["expected"]):
                     estimate(events, bar["expected"])

@@ -64,3 +64,42 @@ class RhythmTests(unittest.TestCase):
         connect(s, None, [])
         self.assertFalse(b["tie_in"])
         self.assertFalse(a["tie_out"])
+
+    def test_graces_preserve_pitch_order_without_consuming_beats(self):
+        a, b, main = note(10), note(18), note(30)
+        a.update(grace=True, pitch="D5")
+        b.update(grace=True, pitch="Eb5")
+        main["symbol"] = "w"
+        s = system(a, b, main)
+        read_system(s, [], [])
+        self.assertEqual(s["notes"], [main])
+        self.assertEqual(main["grace_pitches"], ["D5", "Eb5"])
+        self.assertEqual((main["offset"], main["beats"]), (0, 4))
+
+    def test_uncertain_grace_not_removed_from_incomplete_measure(self):
+        a, b = note(10), note(30)
+        a["grace"] = True
+        b["symbol"] = "˙"
+        s = system(a, b)
+        read_system(s, [], [])
+        self.assertEqual(len(s["notes"]), 2)
+        self.assertEqual(s["measures"][0]["rhythm"], "unknown")
+
+    def test_chord_tie_chain_carries_until_explicit_natural(self):
+        a, b, c, d = [note(x) for x in (10, 30, 50, 70)]
+        a.update(chord=True, midi=73, pitch="C#5", alter=1)
+        b.update(chord=True, measure=2)
+        c.update(chord=True, measure=3)
+        d.update(chord=True, measure=3, accidental="n")
+        connect(system(a, b, c, d), None, [Rect(x+3, 15, x+23, 17) for x in (10, 30, 50)])
+        self.assertEqual([n["midi"] for n in (a, b, c, d)], [73, 73, 73, 72])
+        self.assertTrue(a["tie_out"] and b["tie_in"] and b["tie_out"] and c["tie_in"])
+        self.assertFalse(c["tie_out"] or d["tie_in"])
+
+    def test_split_tie_continues_inside_next_system(self):
+        a, b, c = note(90), note(20), note(40)
+        a.update(midi=73, pitch="C#5", alter=1)
+        prev = connect(system(a), None, [Rect(93, 15, 99, 17)])
+        connect(system(b, c), prev, [Rect(10, 15, 23, 17), Rect(23, 15, 43, 17)])
+        self.assertEqual((b["midi"], c["midi"]), (73, 73))
+        self.assertTrue(b["tie_in"] and b["tie_out"] and c["tie_in"])

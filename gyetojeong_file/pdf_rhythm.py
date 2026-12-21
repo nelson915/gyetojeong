@@ -77,7 +77,7 @@ def apply_triplets(events, words, top, gap, meter, center_offset=0):
     total = sum(e["beats"] for e in events)
     if total <= target:
         return
-    groups = []
+    groups = set()
     for x0, y0, x1, y1, label, *_ in words:
         if label != "3" or not top-6*gap < (y0+y1)/2 < top+10*gap:
             continue
@@ -87,10 +87,20 @@ def apply_triplets(events, words, top, gap, meter, center_offset=0):
             a, b, c = events[i:i+3]
             if not (a["beats"] == b["beats"] == c["beats"] and a["beats"] in (.25, .5, 1)):
                 continue
-            if a["x"] < center < c["x"] and abs(b["x"]-center) < gap:
-                candidates.append(i)
-        if len(candidates) == 1:
-            groups.append(candidates[0])
+            # Numerals above an up-stem beam can be centered on the
+            # stems, a full notehead to the right of the written origins.
+            if not a["x"] < center < c["x"] + 1.5*gap:
+                continue
+            distance = abs(b["x"]-center) if center < c["x"] else gap
+            if all(e.get("stem") == "up" and e.get("beams") for e in (a, b, c)):
+                beam_center = (a["x"]+c["x"])/2 + 1.3*gap
+                if abs(beam_center-(x0+x1)/2) < .55*gap:
+                    distance = min(distance, abs(beam_center-(x0+x1)/2))
+            if distance < gap:
+                candidates.append((distance, i))
+        candidates.sort()
+        if candidates and (len(candidates) == 1 or candidates[1][0]-candidates[0][0] > .4*gap):
+            groups.add(candidates[0][1])
     indices = {j for i in groups for j in range(i, i+3)}
     if len(indices) == 3*len(groups) and isclose(total-sum(events[i]["beats"] for i in groups), target):
         for j in indices:
@@ -133,11 +143,23 @@ def highest_notes(notes, gap):
             high, low = sorted((result[-1], note), key=lambda n: n["y"])
             if high["beats"] is None and high["symbol"] == low["symbol"]:
                 high["beats"] = low["beats"]
+                for field in ("stem", "beams", "flags"):
+                    if field in low:
+                        high[field] = low[field]
             high["chord"] = True
             result[-1] = high
         else:
             result.append(note)
     return result
+
+
+def record_graces(events, selected):
+    """Keep the omitted pitches on the following principal note for review."""
+    notes = [n for n in selected if n["kind"] == "note"]
+    for grace in events:
+        if grace.get("grace") and notes:
+            main = next((n for n in notes if n["x"] > grace["x"]), notes[-1])
+            main.setdefault("grace_pitches", []).append(grace["pitch"])
 
 
 def read_system(system, drawings, glyphs, words=()):
@@ -184,12 +206,37 @@ def read_system(system, drawings, glyphs, words=()):
                 n["beats"] *= 1.5
         meter = bar.get("meter", system["meter"])
         # Bitmap note positions refer to the left edge of each head.
-        apply_triplets(events, words, top, g, meter, .65*g if system.get("bitmap") else 0)
+        offset = .65*g if system.get("bitmap") else 0
+        # A lower voice can hide a complete triplet in the piano draft.
+        # Retain only nearby numerals for a second pass after voice selection.
+        if system.get("paired"):
+            labels = [w for w in words if w[4] == "3" and bar["left"] <= w[0] < bar["right"]
+                      and top-6*g < (w[1]+w[3])/2 < top+10*g]
+            if labels:
+                bar["triplet_labels"] = labels
+        normal = [n for n in events if not n.get("grace")]
+        if len(normal) < len(events) and any(n["kind"] == "note" for n in normal):
+            apply_triplets(normal, words, top, g, meter, offset)
+            if (capacity(meter) and all(n["beats"] for n in normal)
+                    and isclose(sum(n["beats"] for n in normal), capacity(meter))):
+                record_graces(events, normal)
+                system["notes"] = [n for n in system["notes"]
+                                   if n["measure"] != bar["number"] or not n.get("grace")]
+                events = normal
+        apply_triplets(events, words, top, g, meter, offset)
         check_measure(bar, events, meter)
 
 
 def timeline(system):
     return sorted(system["notes"] + system["rests"], key=lambda e: e["x"])
+
+
+def tied(prev, note, curves, gap):
+    if not prev or prev["written"] != note["written"]:
+        return False
+    return any(abs(r.x0-prev["x"]-.7*gap) < gap and abs(r.x1-note["x"]-.7*gap) < gap
+               and min(abs(r.y0-note["y"]), abs(r.y1-note["y"])) < 1.5*gap
+               for r in curves)
 
 
 def connect(system, previous, curves):
@@ -198,24 +245,26 @@ def connect(system, previous, curves):
     if not events:
         return None
     g = system["staff"]["gap"]
-    last = None
+    last = previous
     for n in events:
-        if n["kind"] == "note":
-            n["tie_in"] = bool(last and last.get("midi") == n["midi"]
-                               and n["pitch_source"] == "tie")
-            n["tie_out"] = False
-            if n["tie_in"]:
+        if n["kind"] != "note":
+            last = None
+            continue
+        n.update(tie_in=False, tie_out=False)
+        if (last and n["written"] == last["written"]
+                and ("accidental" not in n or n["midi"] == last["midi"])):
+            if last is previous:
+                linked = any(r.x0 < n["x"] and abs(r.x1-n["x"]-.7*g) < g
+                             and abs(r.y0-n["y"]) < 2*g for r in curves)
+            else:
+                # Chord reduction can make upper heads adjacent for the first time.
+                linked = n["pitch_source"] == "tie" or tied(last, n, curves, g)
+            if linked:
+                n.update(tie_in=True, pitch_source="tie", midi=last["midi"],
+                         pitch=last["pitch"], alter=last["alter"])
                 last["tie_out"] = True
         last = n
-    first = events[0]
-    if (previous and first["kind"] == "note" and previous["written"] == first["written"]
-            and ("accidental" not in first or first["midi"] == previous["midi"])):
-        if any(r.x0 < first["x"] and abs(r.x1-first["x"]-.7*g) < g
-               and abs(r.y0-first["y"]) < 2*g for r in curves):
-            first.update(tie_in=True, pitch_source="tie", midi=previous["midi"],
-                         pitch=previous["pitch"], alter=previous["alter"])
-            previous["tie_out"] = True
-    if last["kind"] == "note" and any(
+    if last and any(
             abs(r.x0-last["x"]-.7*g) < g and abs(r.y0-last["y"]) < 2*g
             and abs(r.x1-system["staff"]["right"]) < g for r in curves):
         return last
@@ -270,6 +319,9 @@ def save_workbook(path, systems, order=None, locations=None):
                 review = "화음에서 가장 높은 음을 선택했습니다. 원본을 확인하세요."
             if event.get("draft_review"):
                 review = event["draft_review"]
+            if event.get("grace_pitches"):
+                detail = "꾸밈음 생략 (" + " → ".join(event["grace_pitches"]) + ")"
+                review = detail + (" · " + review if review else " — 원본과 대조하세요.")
             if tied and (event.get("draft_review") or previous.get("draft_review")):
                 tied = False
             previous = event

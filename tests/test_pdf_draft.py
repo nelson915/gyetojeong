@@ -103,3 +103,16 @@ class MelodyTests(unittest.TestCase):
         self.assertEqual(upper_voice(notes, 2, 10), notes[:2])
         notes[-1]['y'] = 20
         self.assertEqual(upper_voice(notes, 2, 10), notes)
+
+    def test_upper_triplet_centered_on_beam_with_duplicate_labels(self):
+        def make(x, y, length, stem):
+            return dict(kind='note', x=x, y=y, beats=length, stem=stem, beams=1,
+                        symbol='˙' if length == 2 else 'œ', measure=1)
+        notes = [make(10, 10, 2, None), make(20, 40, .5, 'down')]
+        notes += [make(x, 15, .5, 'up') for x in (40, 65, 90)]
+        bar = dict(number=1, meter='3/4', expected=3, rhythm='mismatch', review=False,
+                   triplet_labels=[(75, 0, 81, 10, '3')]*2)
+        system = dict(staff=dict(top=20, gap=10), meter='3/4', measures=[bar], rests=[], notes=notes)
+        prepare_draft([system])
+        self.assertEqual([e['beats'] for e in system['notes']], [2, 1/3, 1/3, 1/3])
+        self.assertNotIn('리듬 추정', system['notes'][0]['draft_review'])

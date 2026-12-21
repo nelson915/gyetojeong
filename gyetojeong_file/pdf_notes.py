@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 from gyetojeong_file.pdf_symbols import recover_music_fonts, symbols_from_spans
-from gyetojeong_file.pdf_rhythm import connect, read_system, save_workbook, timeline
+from gyetojeong_file.pdf_rhythm import connect, tied, read_system, save_workbook, timeline
 
 
 @dataclass(frozen=True)
@@ -182,14 +182,6 @@ def printed_numbers(staff, bounds, words):
             if abs(bounds[i]-center) < 2*staff.gap:
                 labels[i] = int(text)
     return labels
-
-
-def tied(prev, note, curves, gap):
-    if not prev or prev["written"] != note["written"]:
-        return False
-    return any(abs(r.x0-prev["x"]-.7*gap) < gap and abs(r.x1-note["x"]-.7*gap) < gap
-               and min(abs(r.y0-note["y"]), abs(r.y1-note["y"])) < 1.5*gap
-               for r in curves)
 
 
 def assign_pitches(notes, signs, key, curves, gap):
