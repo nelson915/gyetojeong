@@ -110,6 +110,7 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
 <span class="pick">파일 선택</span>
 <input type="file" id="file" aria-label="악보 파일 선택" required accept=".musicxml,.mxl,.xml,.pdf,.jpg,.jpeg,.png,.xlsx">
 </label>
+<p id="pdfInfo" hidden style="margin-top:10px;font-size:14px">디지털 PDF의 맨 위 선율을 읽어요. OpusStd 높은음자리표 악보로 최대 30쪽까지 지원해요. 스캔본은 설치판에서 열어 주세요.</p>
 <button type="button" class="demo" id="demo"><svg viewBox="0 0 24 24"><path d="M9 17V5l12-3v13M9 9l12-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/></svg>두 손 피아노 예제 열기<svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
 </section>
 <section>
@@ -150,11 +151,12 @@ const statusLine=$('#status'), submit=$('#submit');
 const standalone=document.documentElement.dataset.static==='yes';
 const maxSize=standalone?8:32;
 if(standalone){
-  file.accept='.musicxml,.mxl,.xml,.xlsx';
-  $('#formats').textContent='MusicXML · MXL · XLSX';
+  file.accept='.pdf,.musicxml,.mxl,.xml,.xlsx';
+  $('#formats').textContent='PDF · MusicXML · MXL · XLSX';
   fields.mode.querySelector('[value=scan]').remove();
-  $('#privacy').innerHTML='악보는 이 기기에서만 처리됩니다. PDF·사진은 <a href="https://github.com/nelson915/gyetojeong#readme" target="_blank" rel="noopener">설치판</a>을 이용하세요.';
-  $('#limits').textContent='처음 변환할 때 약 16MB의 도구를 내려받습니다. PDF와 사진 인식은 설치판에서 이용하세요.';
+  $('#privacy').innerHTML='악보는 이 기기에서만 처리됩니다. 스캔 PDF·사진은 <a href="https://github.com/nelson915/gyetojeong#readme" target="_blank" rel="noopener">설치판</a>을 이용하세요.';
+  $('dialog').insertAdjacentHTML('beforeend','<p>PDF 판독기 · <a href="runtime/MuPDF-LICENSE.txt">MuPDF AGPLv3</a> · <a href="https://github.com/ArtifexSoftware/mupdf/tree/1.28.6">MuPDF 소스</a> · <a href="pdf-reader.js">연결 코드</a></p>');
+  $('#limits').textContent='처음 변환할 때 약 16MB의 도구를 내려받습니다. PDF 선택 시 약 10MB를 추가로 받습니다. OpusStd 디지털 악보의 맨 위 높은음자리표 선율만 읽습니다. 스캔 PDF와 사진은 설치판에서 이용하세요.';
 }
 $('#formats').textContent+=' · 최대 '+maxSize+'MB';
 $('#how').onclick=()=>$('dialog').showModal();
@@ -162,8 +164,11 @@ $('dialog button').onclick=()=>$('dialog').close();
 $('#minus').onclick=()=>fields.shift.stepDown();
 $('#plus').onclick=()=>fields.shift.stepUp();
 function update(){
+  const pdf=standalone&&/\.pdf$/i.test(file.files[0]?.name);
+  $('#pdfInfo').hidden=!pdf;
+  fields.mode.disabled=pdf;
   $('#voice').hidden=!['1','2'].includes(fields.mode.value);
-  $('#part').hidden=/\.xlsx$/i.test(file.files[0]?.name);
+  $('#part').hidden=pdf||/\.xlsx$/i.test(file.files[0]?.name);
 }
 file.onchange=()=>{
   const name=file.files[0]?.name||'';
@@ -212,6 +217,7 @@ async function openScore(score,options){
   options.title=options.title||score.name.replace(/\.[^.]+$/,'');
   if(standalone){
     statusLine.textContent=worker?'정간보를 만드는 중입니다…':'변환 도구를 준비하고 있어요. 처음에는 시간이 조금 걸려요…';
+    if(ext==='.pdf') statusLine.textContent='PDF 도구를 준비하고 오선과 음표를 읽고 있어요…';
     const bytes=await processScore(await score.arrayBuffer(),options);
     history.pushState({},'', '#score');
     const frame=document.createElement('iframe');

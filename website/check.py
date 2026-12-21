@@ -1,4 +1,5 @@
 """Exercise the built site under a repository subpath without an application server."""
+import json
 import shutil
 import sys
 from functools import partial
@@ -7,10 +8,24 @@ from pathlib import Path
 from threading import Thread
 from zipfile import ZipFile
 
+import pymupdf
 from playwright.sync_api import sync_playwright
 
 site = Path(sys.argv[1]).resolve()
 examples = Path(__file__).resolve().parents[1] / 'examples'
+
+
+def sample_pdf():
+    # Synthetic Opus glyph positions, no third-party score or font embedded.
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=360, height=240)
+        for y in range(80, 121, 10):
+            page.draw_line((20, y), (340, y), width=.5)
+        for x, y, c in [(28, 110, '&'), (62, 90, '4'), (62, 110, '4'), (158, 120, 'w')]:
+            page.insert_text((x, y), c, fontsize=12)
+        font = page.get_fonts()[0][0]
+        doc.xref_set_key(font, 'BaseFont', '/OpusStd')
+        return doc.tobytes()
 
 
 class Static(SimpleHTTPRequestHandler):
@@ -51,6 +66,26 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
         assert editor.locator('output').inner_text() == '+3 반음'
         editor.locator('#home').click()
         page.wait_for_selector('iframe', state='detached')
+    with pymupdf.open() as empty:
+        empty.new_page()
+        page.set_input_files('#file', dict(name='blank.pdf', mimeType='application/pdf',
+                                           buffer=empty.tobytes()))
+    assert page.is_disabled('[name=mode]')
+    page.click('#submit')
+    page.wait_for_function("document.querySelector('#submit').disabled === false")
+    assert '오선' in page.inner_text('#status'), page.inner_text('#status')
+    page.set_input_files('#file', dict(name='note.pdf', mimeType='application/pdf',
+                                       buffer=sample_pdf()))
+    page.click('#submit')
+    page.wait_for_function("document.querySelector('#submit').disabled === false")
+    assert not page.inner_text('#status'), page.inner_text('#status')
+    state = json.loads(editor.locator('#state').text_content())
+    assert [(n['pitch'], n['ticks']) for n in state['events']] == [(64, 16)]
+    assert state['source']['images']['1-1'].startswith('iVBOR')
+    editor.locator('#home').click()
+    page.wait_for_selector('iframe', state='detached')
+    page.set_input_files('#file', examples / '두손.musicxml')
+    assert page.is_enabled('[name=mode]')
     assert not errors, errors
     browser.close()
     server.shutdown()

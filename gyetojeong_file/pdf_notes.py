@@ -4,7 +4,6 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-import pymupdf
 
 from gyetojeong_file.pdf_rhythm import connect, read_system, save_workbook, timeline
 
@@ -40,14 +39,22 @@ def detect_staves(rects, width):
         yield Staff(first.x0, first.x1, first.y0, gap, joined)
 
 
+def page_spans(page):
+    import pymupdf
+    blocks = page.get_text("rawdict", flags=pymupdf.TEXTFLAGS_RAWDICT &
+                           ~pymupdf.TEXT_PRESERVE_IMAGES)["blocks"]
+    return [s for block in blocks for line in block.get("lines", []) for s in line["spans"]]
+
+
+def symbols_from_spans(spans):
+    for span in spans:
+        if span["font"].split("+")[-1] in ("OpusStd", "OpusSpecialStd"):
+            for char in span["chars"]:
+                yield (*char["origin"], char["c"])
+
+
 def symbols(page):
-    for block in page.get_text("rawdict", flags=pymupdf.TEXTFLAGS_RAWDICT &
-                              ~pymupdf.TEXT_PRESERVE_IMAGES)["blocks"]:
-        for line in block.get("lines", []):
-            for span in line["spans"]:
-                if span["font"].split("+")[-1] in ("OpusStd", "OpusSpecialStd"):
-                    for char in span["chars"]:
-                        yield (*char["origin"], char["c"])
+    return symbols_from_spans(page_spans(page))
 
 
 def nearest_staff(staves, y):
@@ -165,53 +172,60 @@ def assign_pitches(notes, signs, key, curves, gap):
 
 
 def extract(path):
+    import pymupdf
+    with pymupdf.open(path) as doc:
+        return extract_pages((page.rect.width, page.get_drawings(), page.get_text("words"),
+                              page_spans(page)) for page in doc)
+
+
+def extract_pages(pages, on_system=None):
     systems = []
     meter = None
     next_bar = 1
     previous = None
-    with pymupdf.open(path) as doc:
-        for page in doc:
-            drawings = page.get_drawings()
-            rects = [d["rect"] for d in drawings]
-            curves = [d["rect"] for d in drawings if any(i[0] == "c" for i in d["items"])]
-            words = page.get_text("words")
-            staves = list(detect_staves(rects, page.rect.width))
-            glyphs = list(symbols(page))
-            melody = [s for s in staves if not s.accompaniment]
-            if not melody:
-                raise ValueError(f"{page.number+1}쪽에서 벡터 오선을 찾지 못했습니다.")
-            for number, staff in enumerate(melody, 1):
-                if not any(c == "&" and abs(y - staff.top - 3*staff.gap) < staff.gap/2
-                           and staff.left <= x < staff.left + 4*staff.gap
-                           for x, y, c in glyphs):
-                    raise ValueError(f"{page.number+1}쪽 {number}단의 OpusStd 높은음자리표를 확인하세요.")
-                key, meter, end = header(staff, glyphs, meter)
-                bounds = boundaries(staff, rects, end)
-                labels = printed_numbers(staff, bounds, words)
-                if not systems and labels.get(1) == 1 and 0 not in labels:
-                    next_bar = 0
-                notes = list(note_heads(staff, glyphs, staves))
-                measures = []
-                for i, (left, right) in enumerate(zip(bounds, bounds[1:])):
-                    bar = next_bar + i
-                    measures.append(dict(number=bar, left=round(left, 2), right=round(right, 2),
-                                         printed=labels.get(i), review=labels.get(i, bar) != bar))
-                    for n in notes:
-                        if left <= n["x"] < right:
-                            n.update(measure=bar, bar_start=left)
-                signs = [(x, y, c) for x, y, c in glyphs if x > end and c in SIGNS]
-                assign_pitches(notes, signs, key, curves, staff.gap)
-                next_bar += len(measures)
-                systems.append(dict(page=page.number+1, system=number, staff=asdict(staff),
-                                    key=key, meter=meter, measures=measures, notes=notes))
-                read_system(systems[-1], drawings, glyphs)
-                previous = connect(systems[-1], previous, curves)
+    for page_number, (width, drawings, words, spans) in enumerate(pages, 1):
+        rects = [d["rect"] for d in drawings]
+        curves = [d["rect"] for d in drawings if any(i[0] == "c" for i in d["items"])]
+        staves = list(detect_staves(rects, width))
+        glyphs = list(symbols_from_spans(spans))
+        melody = [s for s in staves if not s.accompaniment]
+        if not melody:
+            raise ValueError(f"{page_number}쪽에서 벡터 오선을 찾지 못했습니다.")
+        for number, staff in enumerate(melody, 1):
+            if not any(c == "&" and abs(y - staff.top - 3*staff.gap) < staff.gap/2
+                       and staff.left <= x < staff.left + 4*staff.gap
+                       for x, y, c in glyphs):
+                raise ValueError(f"{page_number}쪽 {number}단의 OpusStd 높은음자리표를 확인하세요.")
+            key, meter, end = header(staff, glyphs, meter)
+            bounds = boundaries(staff, rects, end)
+            labels = printed_numbers(staff, bounds, words)
+            if not systems and labels.get(1) == 1 and 0 not in labels:
+                next_bar = 0
+            notes = list(note_heads(staff, glyphs, staves))
+            measures = []
+            for i, (left, right) in enumerate(zip(bounds, bounds[1:])):
+                bar = next_bar + i
+                measures.append(dict(number=bar, left=round(left, 2), right=round(right, 2),
+                                     printed=labels.get(i), review=labels.get(i, bar) != bar))
+                for n in notes:
+                    if left <= n["x"] < right:
+                        n.update(measure=bar, bar_start=left)
+            signs = [(x, y, c) for x, y, c in glyphs if x > end and c in SIGNS]
+            assign_pitches(notes, signs, key, curves, staff.gap)
+            next_bar += len(measures)
+            systems.append(dict(page=page_number, system=number, staff=asdict(staff),
+                                key=key, meter=meter, measures=measures, notes=notes))
+            read_system(systems[-1], drawings, glyphs)
+            previous = connect(systems[-1], previous, curves)
+            if on_system:
+                on_system(systems[-1], spans, glyphs, rects, words)
     if not any(s["notes"] for s in systems):
         raise ValueError("지원하는 음표 머리를 찾지 못했습니다.")
     return systems
 
 
 def save_review(path, systems, rhythm=False):
+    import pymupdf
     """원본은 보존하고 각 단 위에 실음 이름을 표시한다."""
     colors = {"explicit": (.8, .13, .03), "measure": (.8, .13, .03),
               "tie": (.42, .16, .68), "key": (0, .35, .37)}

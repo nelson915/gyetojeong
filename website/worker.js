@@ -10,15 +10,18 @@ async function init() {
 from gyetojeong_file.web import preview, edited_score, Path, tempfile, json
 from zipfile import ZipFile
 
-def process(data, settings):
+def process(data, settings, reader):
     if settings is None:
         return edited_score(data)
     options = json.loads(settings)
     ext = options["ext"]
-    if ext not in (".musicxml", ".xml", ".mxl", ".xlsx"):
-        raise ValueError("MusicXML 또는 엑셀 악보를 선택하세요.")
+    if ext not in (".musicxml", ".xml", ".mxl", ".xlsx", ".pdf"):
+        raise ValueError("PDF, MusicXML 또는 엑셀 악보를 선택하세요.")
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / ("input" + ext)
+        if ext == ".pdf":
+            from gyetojeong_file.browser_pdf import convert_pdf
+            return convert_pdf(reader, path, options)
         path.write_bytes(data)
         if ext in (".xlsx", ".mxl"):
             with ZipFile(path) as archive:
@@ -30,17 +33,32 @@ def process(data, settings):
 }
 const engine = init();
 onmessage = async ({data:{buffer, options}}) => {
+  let reader, py, result;
+  const pdf = options?.ext === '.pdf';
   try {
-    const py = await engine;
-    py.globals.set('content', new Uint8Array(buffer));
+    py = await engine;
+    if (pdf) {
+      if (options.mode !== 'solo') throw Error('ValueError: PDF는 단선율로 열어 주세요.');
+      const {openScorePDF} = await import('./pdf-reader.js');
+      reader = openScorePDF(buffer);
+    }
+    py.globals.set('reader', reader);
+    py.globals.set('content', pdf ? undefined : new Uint8Array(buffer));
     py.globals.set('settings', options ? JSON.stringify(options) : undefined);
-    const result = py.runPython('process(content.to_py().tobytes(), settings)');
+    result = py.runPython('process(None if reader is not None else content.to_py().tobytes(), settings, reader)');
     const bytes = result.toJs();
-    result.destroy();
-    py.runPython('del content, settings');
     postMessage({bytes},[bytes.buffer]);
   } catch (err) {
     const reason = err.message.match(/ValueError: (.+)/);
-    postMessage({error:reason?.[1] || '악보를 열 수 없습니다. 파일 형식과 네트워크 연결을 확인해 주세요.'});
+    const fallback = pdf ? 'PDF를 읽지 못했어요. OpusStd 디지털 악보와 네트워크 연결을 확인해 주세요.'
+                         : '악보를 열 수 없습니다. 파일 형식과 네트워크 연결을 확인해 주세요.';
+    const detail=reason?.[1];
+    postMessage({error:pdf && detail?.includes('벡터 오선') ?
+      '오선을 찾지 못했어요. 표지를 제외한 디지털 악보를 선택하세요. 스캔 PDF는 설치판에서 열어 주세요.' :
+      detail || fallback});
+  } finally {
+    result?.destroy();
+    for (const key of ['reader','content','settings']) py?.globals.delete(key);
+    reader?.close();
   }
 };

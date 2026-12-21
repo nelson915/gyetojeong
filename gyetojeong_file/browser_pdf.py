@@ -1,0 +1,58 @@
+"""Bridge the browser's PDF reader and the shared notation parser."""
+import base64
+import json
+from typing import NamedTuple
+
+from gyetojeong_file.pdf_notes import extract_pages
+from gyetojeong_file.pdf_score import annotate_system, assemble, source_points
+
+
+class Box(NamedTuple):
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+
+    @property
+    def width(self):
+        return self.x1 - self.x0
+
+    @property
+    def height(self):
+        return self.y1 - self.y0
+
+
+def pages(reader):
+    count = reader.count()
+    if count < 0:
+        raise ValueError("암호가 걸리지 않은 PDF를 선택하세요.")
+    if not 1 <= count <= 30:
+        raise ValueError("PDF는 한 번에 1~30쪽까지 읽을 수 있습니다.")
+    for index in range(count):
+        page = json.loads(reader.read(index))
+        drawings = [dict(type=kind, rect=Box(*bounds), items=[("c" if curved else "l",)])
+                    for kind, curved, *bounds in page["drawings"]]
+        if not drawings:
+            raise ValueError(f"{index+1}쪽에 벡터 오선이 없습니다. 스캔 PDF는 설치판에서 열어 주세요.")
+        yield page["width"], drawings, page["words"], page["spans"]
+
+
+def convert_pdf(reader, path, options):
+    images, positions = {}, {}
+
+    def capture(system, spans, glyphs, rects, words):
+        annotate_system(system, spans, glyphs, rects, words)
+        staff = system["staff"]
+        gap, top = staff["gap"], staff["top"]
+        key = f"{system['page']}-{system['system']}"
+        left, right = staff["left"], staff["right"]
+        if len(images) >= 200:
+            raise ValueError("오선이 200단을 넘습니다. PDF를 나눠서 선택하세요.")
+        png = reader.clip(left, top-5*gap, right, top+9*gap)
+        images[key] = base64.b64encode(png.to_py()).decode("ascii")
+        positions[key] = (left, right-left, gap)
+
+    systems = extract_pages(pages(reader), capture)
+    book = assemble(path, systems, lambda points: source_points(images, positions, points),
+                    options["instrument"], int(options["shift"]), options["title"])
+    return book.with_name(book.stem + "_정간보.html").read_bytes()

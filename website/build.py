@@ -2,6 +2,7 @@
 import hashlib
 import shutil
 import sys
+import tarfile
 from pathlib import Path
 from urllib.request import urlretrieve
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -20,8 +21,16 @@ for line in (HERE / "runtime.lock").read_text().splitlines():
     if hashlib.sha256(dest.read_bytes()).hexdigest() != digest:
         raise ValueError(f"checksum mismatch: {dest}")
 
+# Extract only named runtime assets from the verified npm package.
+with tarfile.open(RUNTIME / "mupdf-1.28.6.tgz") as archive:
+    for name in ("mupdf.js", "mupdf-wasm.js", "mupdf-wasm.wasm"):
+        (RUNTIME / name).write_bytes(archive.extractfile("package/dist/" + name).read())
+    (RUNTIME / "MuPDF-LICENSE.txt").write_bytes(archive.extractfile("package/LICENSE").read())
+shutil.copy(HERE / "pdf-reader.js", OUT)
+
 with ZipFile(OUT / "engine.zip", "w", ZIP_DEFLATED) as bundle:
-    for name in ("web.py", "gyetojeong.py", "musicxml.py", "repeats.py", "hwpx_export.py",
+    for name in ("browser_pdf.py", "pdf_notes.py", "pdf_rhythm.py", "pdf_score.py",
+                 "web.py", "gyetojeong.py", "musicxml.py", "repeats.py", "hwpx_export.py",
                  "blank.hwpx", "BLANK-LICENSE.txt", "FONT-LICENSE.txt", "score.html",
                  "practice.js", "fingering.js", "yul.otf"):
         bundle.write(APP / name, "gyetojeong_file/" + name)

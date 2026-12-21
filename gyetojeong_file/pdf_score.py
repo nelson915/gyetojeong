@@ -4,12 +4,11 @@ import base64
 import re
 from pathlib import Path
 
-import pymupdf
 
 from gyetojeong_file.repeats import play_order
 
 from gyetojeong_file.gyetojeong import BASE, METERS, convert
-from gyetojeong_file.pdf_notes import extract, symbols
+from gyetojeong_file.pdf_notes import extract, symbols, page_spans
 from gyetojeong_file.pdf_rhythm import save_workbook
 
 
@@ -72,22 +71,26 @@ def mark_repeats(system, glyphs, rects, words):
             bar["ending"] = int(label[0])
 
 
+def annotate_system(system, spans, glyphs, rects, words):
+    align_lyrics(system, lyric_tokens(spans, system["staff"]))
+    mark_repeats(system, glyphs, rects, words)
+
+
 def annotate(path, systems):
+    import pymupdf
     with pymupdf.open(path) as doc:
         for page in doc:
-            blocks = page.get_text("rawdict", flags=pymupdf.TEXTFLAGS_RAWDICT &
-                                   ~pymupdf.TEXT_PRESERVE_IMAGES)["blocks"]
-            spans = [s for b in blocks for line in b.get("lines", []) for s in line["spans"]]
+            spans = page_spans(page)
             rects = [d["rect"] for d in page.get_drawings()]
             glyphs, words = list(symbols(page)), page.get_text("words")
             for system in systems:
                 if system["page"] == page.number+1:
-                    align_lyrics(system, lyric_tokens(spans, system["staff"]))
-                    mark_repeats(system, glyphs, rects, words)
+                    annotate_system(system, spans, glyphs, rects, words)
 
 
 def staff_images(path, systems, locations):
     """반복 구간은 같은 오선 이미지를 공유하고 각 음의 가로 위치만 기록한다."""
+    import pymupdf
     images = {}
     positions = {}
     with pymupdf.open(path) as doc:
@@ -100,6 +103,10 @@ def staff_images(path, systems, locations):
             key = f"{system['page']}-{system['system']}"
             images[key] = base64.b64encode(image.tobytes("png")).decode("ascii")
             positions[key] = (clip.x0, clip.width, gap)
+    return source_points(images, positions, locations)
+
+
+def source_points(images, positions, locations):
     points = []
     for page, number, x in locations:
         key = f"{page}-{number}"
@@ -110,6 +117,12 @@ def staff_images(path, systems, locations):
 
 def generate(path, instrument="정악", shift=0, title=None, pdf=True):
     systems = extract(path)
+    annotate(path, systems)
+    return assemble(path, systems, lambda locations: staff_images(path, systems, locations),
+                    instrument, shift, title, pdf)
+
+
+def assemble(path, systems, make_source, instrument, shift, title, pdf=False):
     bars = [bar for s in systems for bar in s["measures"]]
     meter = systems[0]["meter"]
     for s in systems:
@@ -118,7 +131,6 @@ def generate(path, instrument="정악", shift=0, title=None, pdf=True):
         for bar in s["measures"]:
             if bar["review"] or bar["rhythm"] not in ("pickup", "ok"):
                 raise ValueError(f"{s['page']}쪽 {bar['number']}마디 번호와 박자를 확인하세요.")
-    annotate(path, systems)
     order = play_order(bars)
     locations = []
     book = save_workbook(path, systems, order, locations)
@@ -126,7 +138,7 @@ def generate(path, instrument="정악", shift=0, title=None, pdf=True):
     if meter.endswith("/8"):
         pickup /= 1.5
     convert(book, meter=meter, instrument=instrument, shift=shift, title=title or path.stem,
-            pdf=pdf, pickup=pickup, source=staff_images(path, systems, locations))
+            pdf=pdf, pickup=pickup, source=make_source(locations))
     print(f"{len(bars)}개 구간 → 연주 {len(order)-int(bool(pickup))}마디, 못갖춘마디 {pickup}박")
     return book
 
