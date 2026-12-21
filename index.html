@@ -1,958 +1,250 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-static="yes">
 <meta charset="utf-8">
-<title>계투정 · 대금 정간보</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>계투정 · 대금 정간보 만들기</title>
 <style>
-/* © 2017-2024 Adobe (http://www.adobe.com/).
- -----------------------------------------------------------
- SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
- -----------------------------------------------------------
- .
- PREAMBLE
- .
- The goals of the Open Font License (OFL) are to stimulate worldwide
- development of collaborative font projects, to support the font
- creation efforts of academic and linguistic communities, and to provide
- a free and open framework in which fonts may be shared and improved in
- partnership with others.
- .
- The OFL allows the licensed fonts to be used, studied, modified and
- redistributed freely as long as they are not sold by themselves. The
- fonts, including any derivative works, can be bundled, embedded,
- redistributed and/or sold with any software provided that any reserved
- names are not used by derivative works. The fonts and derivatives,
- however, cannot be released under any other type of license. The
- requirement for fonts to remain under this license does not apply to
- any document created using the fonts or their derivatives.
- .
- DEFINITIONS
- .
- "Font Software" refers to the set of files released by the Copyright
- Holder(s) under this license and clearly marked as such. This may
- include source files, build scripts and documentation.
- .
- "Reserved Font Name" refers to any names specified as such after the
- copyright statement(s).
- .
- "Original Version" refers to the collection of Font Software components
- as distributed by the Copyright Holder(s).
- .
- "Modified Version" refers to any derivative made by adding to,
- deleting, or substituting -- in part or in whole -- any of the
- components of the Original Version, by changing formats or by porting
- the Font Software to a new environment.
- .
- "Author" refers to any designer, engineer, programmer, technical writer
- or other person who contributed to the Font Software.
- .
- PERMISSION & CONDITIONS
- .
- Permission is hereby granted, free of charge, to any person obtaining a
- copy of the Font Software, to use, study, copy, merge, embed, modify,
- redistribute, and sell modified and unmodified copies of the Font
- Software, subject to the following conditions:
- .
- 1) Neither the Font Software nor any of its individual components, in
- Original or Modified Versions, may be sold by itself.
- .
- 2) Original or Modified Versions of the Font Software may be bundled,
- redistributed and/or sold with any software, provided that each copy
- contains the above copyright notice and this license. These can be
- included either as stand-alone text files, human-readable headers or
- in the appropriate machine-readable metadata fields within text or
- binary files as long as those fields can be easily viewed by the user.
- .
- 3) No Modified Version of the Font Software may use the Reserved Font
- Name(s) unless explicit written permission is granted by the
- corresponding Copyright Holder. This restriction only applies to the
- primary font name as presented to the users.
- .
- 4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
- Software shall not be used to promote, endorse or advertise any
- Modified Version, except to acknowledge the contribution(s) of the
- Copyright Holder(s) and the Author(s) or with their explicit written
- permission.
- .
- 5) The Font Software, modified or unmodified, in part or in whole, must
- be distributed entirely under this license, and must not be distributed
- under any other license. The requirement for fonts to remain under this
- license does not apply to any document created using the Font Software.
- .
- TERMINATION
- .
- This license becomes null and void if any of the above conditions are
- not met.
- .
- DISCLAIMER
- .
- THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
- OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
- COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
- INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
- DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
- FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
- OTHER DEALINGS IN THE FONT SOFTWARE.
- */
-@font-face {font-family:Yul; src:url(data:font/otf;base64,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bG9jbAAmbG9jbAAsbG9jbAAybG9jbAA4AAAAAQADAAAAAQAEAAAAAQACAAAAAQAAAAAAAQABAAUADAAcACwAPABUAAcAAAABAAgAAQABAAAAVgAHAAAAAQAIAAEAAQAAAGIABwAAAAEACAABAAEAAACEAAEAAAABAAgAAQAGAEIAAgABAAMADAAAAAEAAAABAAgAAQAGAEIAAQACAAEAAgABAAYAAQABAAkAJAAmACkALAAwADIANgA5ADwAAgAaAAoAJQAnACsALQAxADMANwA7AD4AQAABAAoAJAAmACkALAAwADIANgA5ADwAPwACABYACAAiACUAJwArAC0AMQAzAD4AAQAIACEAJAAmACkALAAwADIAPAABAAADcAAAA+gAZADgAAABWwAuAisAMgIrAFgCKwAoAisAHQIrABQCKwAbAisAOAIrADECKwAuAisALAPoAQsD6AELA+gAHgPoAVwD6ADsA+gAAAPoABID6AAcA+gAEgPoAB8D6AApA+gAJwPoACcD6AAkA+gAIwPoACID6AAjA+gALAPoACAD6AAgA+gAPAPoADwD6AArA+gAJAPoACYD6AAsA+gAJwPoACgD6AArA+gAJwPoAB8D6AAdA+gAHQPoAB0D6AAnA+gAJwPoACkD6AAmA+gAJAPoACYD6AAoA+gAJgPoACQD6AAnA+gAJgPoACYD6AAkA+gAKgPoACoD6AApA+gAKAPoACgD6ACJA+gAJgEYAAABXAAvAisAMgBYACgAHQAUABsANgAxAC4ALAAAAAEQAAH0/gwAAAPoABQAIwPFAAAAAQAAAAAAAAAAAAAAAAABA+gAAANwAjUAhgCTAIYAhgCTAJMAhgCTAIgAhgAjACgANgBAAD4DcAAnACcAJwAmACgAKAArACcAKAAtACUAKwApACgAKAAoACkAKQApACkAJwAsACgAKwArACgAFAAnACwAKQApACgAKAArACcAKAAnACgAJwAoACcAKAAoACEAJgAmAdYAKQNwAdAAmgCnAJoAmgCnAKcAmgCnAJoAmg==) format("opentype")}
-@page {size:A4; margin:0}
-* {box-sizing:border-box}
-body {margin:0; background:#e6e9e7; color:#172825; font:14px "Noto Sans CJK KR",sans-serif}
-nav {position:sticky; top:0; z-index:1; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:7px; padding:14px; background:#163b35; color:white}
-strong {font-size:19px; margin-right:18px}
-button,select {border:none; border-radius:5px; background:white; color:#163b35; padding:8px 13px; cursor:pointer; font:inherit}
-button:hover {background:#cce5dc}
-output {min-width:64px; text-align:center}
-#print {background:#f6d49b; margin-left:15px}
-article {width:210mm; height:297mm; background:white; margin:22px auto; padding:15mm 12mm; display:flex; flex-direction:row-reverse; color:#151b19; box-shadow:0 3px 16px #0002}
-section,footer,aside {border:0.28mm solid; display:grid}
-section,footer {grid-template-rows:7mm repeat(15,1fr); border-right:none}
-section {flex:1; min-width:0}
-footer {width:6mm}
-header,footer div,aside b {display:grid; place-items:center; font-size:9pt; font-weight:400}
-header,aside b {background:#f1f5f3}
-.beat,footer div,aside b {border-top:0.16mm solid}
-.beat:nth-child(3n+2),footer div:nth-child(3n+2) {border-top-width:0.6mm}
-.beat {display:flex; flex-direction:column; position:relative}
-.beat sup {position:absolute; top:0; left:1px; color:#526c65; font:6pt/1.15 sans-serif}
-.beat div,.beat small {display:flex; align-items:center; min-width:0; min-height:0}
-.beat>div {flex:1}
-.beat>div>div {width:73%; justify-content:center}
-.beat span {text-align:center; font:15pt/1 Yul,"Noto Serif CJK KR",serif}
-.beat span:not(:only-child) {width:50%; font-size:11pt}
-.beat small {width:27%; height:100%; border-left:1px solid #bcc6c1; flex-direction:column; justify-content:center}
-.beat i {text-align:center; font:8pt/1.1 "Noto Sans CJK KR",sans-serif; white-space:nowrap}
-.beat i:not(:only-child) {height:50%; font-size:7pt}
-aside {width:16mm; grid-template-rows:1fr 31mm 18mm 18mm 18mm 12mm}
-h1 {margin:auto; writing-mode:vertical-rl; letter-spacing:2px; font: bold 17pt "Noto Serif CJK KR",serif; max-height:155mm; overflow-wrap:anywhere}
-aside b {white-space:pre-line; text-align:center}
-#hint {text-align:center; margin:14px 0; font-size:13px}
-button:disabled {opacity:.5;cursor:default}
-dialog {border:0; color:#163b35; padding:26px; border-radius:16px; width:min(680px,94vw); box-shadow:0 16px 80px #001b1866}
-dialog::backdrop {background:#071f20a6}
-h2 {margin:0}
-dialog p {color:#476560; font-size:13px}
-.fields {display:grid; grid-template-columns:2fr 1fr 1.5fr; gap:14px}
-.fields label {min-width:0; font-weight:600}
-.fields input,.fields select {display:block; width:100%; height:46px; margin-top:6px; font:16px Yul,"Noto Sans CJK KR",sans-serif; color:#183a33; border:1px solid #b4c7c1; border-radius:6px; padding:6px}
-.actions {display:flex; justify-content:flex-end; gap:8px; margin-top:22px}
-.actions button {padding:10px 24px; background:#e8f1ee}
-.actions button[type=submit] {background:#163b35; color:white}
-#original {position:relative; margin:18px 0; border:1px solid #ccd7d3}
-#original img {width:100%; display:block}
-#original div {position:absolute; inset:0 auto 0 0; transform:translateX(-50%); width:1.6%; background:#ffac2180; border-bottom:3px solid #ba5900}
-#analysis {max-width:194mm; margin:12px auto; padding:12px 16px; background:white; border-radius:8px}
-#analysis summary {cursor:pointer; font-weight:600; line-height:1.7}
-#analysis details {padding:5px 0; border-bottom:1px solid #dce5df}
-#analysis details div {font:13px/1.9 Yul,sans-serif; padding-left:12px}
-#analysis .issues {margin-top:12px}
-#analysis table {width:100%; text-align:center; border-collapse:collapse; margin-top:12px}
-#analysis td,#analysis th {padding:6px 2px; border-bottom:1px solid #dce5df}
-#analysis button {font-family:Yul,sans-serif; background:#e8f1ee; margin:3px}
-#analysis button:hover {background:#cce5dc}
-#analysis p,#fingers {line-height:1.65}
-#fingers {background:#edf5ef; padding:10px}
-#ornament {padding:6px; margin:10px auto}
-.beat span[data-mark] {display:flex;align-items:center;justify-content:center}
-.beat span[data-mark]::after {content:attr(data-mark);font:6pt/1 sans-serif;writing-mode:vertical-rl;color:#974320}
-.beat[data-lines="3"] span {font-size:10pt}
-.beat[data-lines="3"] i {font-size:6pt}
-.beat[data-lines="4"] span,.beat[data-lines="4"] i {font-size:7pt}
-.beat[data-lines="12"] span,.beat[data-lines="12"] i {font-size:3pt}
-.beat[data-lines="6"] span,.beat[data-lines="6"] i {font-size:5pt}
-.beat[data-lines="6"] span[data-mark]::after {font-size:4pt}
-#reviewNext {background:#fce2de;color:#822c22}
-#reason {background:#fff0eb;border-left:3px solid #bc4c33;padding:10px}
-#listen {background:#e8f1ee;margin-left:12px}
-@media screen {
- [data-check] {box-shadow:inset 0 -3px #c23d32}
-
- #analysis[open] ~ main [data-review] {background:#ffedcd; border-radius:4px}
- [data-index] {cursor:pointer}
- [data-index]:is(:hover,:focus) {background:#ffe0a2; border-radius:4px; outline:3px solid #ffe0a2}
+*{box-sizing:border-box}
+:root{--ink:#153d36;--muted:#596e67;--line:#d6ded7;--paper:#faf7ed;--red:#b44429}
+body{margin:0;color:var(--ink);background:var(--paper);font:15px/1.55 system-ui,"Noto Sans CJK KR",sans-serif;word-break:keep-all}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+header,main,footer{width:min(1056px,92%);margin:auto}
+header,nav,.row,.brand,.demo,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:82px;border-bottom:1px solid #26463728}
+.brand,h1,h2{font-family:"Noto Serif CJK KR","Batang",serif}
+.brand{font-size:26px;font-weight:800;letter-spacing:.08em}
+.brand svg{width:34px;height:38px}
+nav{gap:28px;font-size:14px;font-weight:600}
+a,button{color:inherit;cursor:pointer;text-decoration:none}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;padding:0}
+nav button:hover,a:hover{color:var(--red);text-decoration:underline}
+.hero{background:url(landscape.svg) center bottom/cover no-repeat;height:360px;margin-bottom:-98px}
+.intro{margin:auto;width:min(1056px,92%);padding-top:48px}
+.tag{display:flex;align-items:center;gap:12px;color:#a23e26;font-size:14px;font-weight:700;letter-spacing:.12em}
+.tag:before{content:"";background:currentColor;width:32px;height:2px}
+h1{margin:10px 0 12px;font-size:clamp(34px,4.4vw,60px);letter-spacing:-.065em;line-height:1.35;font-weight:750}
+h1 b{color:var(--red)}
+p{margin:0;color:var(--muted)}
+.intro p{font-size:17px}
+form{background:#fffefa;border:1px solid #e0e0d5;border-radius:20px;padding:34px 38px;box-shadow:0 12px 38px #3c422914;display:grid;grid-template-columns:1fr 1fr;gap:36px}
+section{min-width:0}
+section+section{border-left:1px solid #e4e6de;padding-left:36px}
+h2{margin:0 0 20px;font-size:22px;letter-spacing:-.04em;display:flex;align-items:center;gap:11px}
+h2 span{color:#a8462a;font-size:15px;letter-spacing:0;font-family:Georgia,serif;border:1px solid #eac6b6;border-radius:50%;width:30px;height:30px;display:grid;place-items:center}
+.drop{position:relative;text-align:center;display:flex;flex-direction:column;justify-content:center;align-items:center;border:1.5px dashed #8ca99d;border-radius:13px;background:#f2f7f2;min-height:211px;padding:20px 12px;gap:8px;cursor:pointer}
+.drop:hover,.drop:focus-within,.over{background:#e7f2e9;border-color:#336d5c;outline:2px solid #60938655}
+.drop svg{width:40px;height:40px;stroke-width:1.4}
+.drop strong{max-width:100%;overflow-wrap:anywhere;font-size:17px}
+.drop input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+small,.note{font-size:13px;color:var(--muted);font-weight:400}
+.pick{font-size:14px;background:white;border:1px solid #b3c9bf;border-radius:7px;padding:7px 20px;margin-top:6px;font-weight:600}
+.demo{background:#f8f3e7;margin-top:14px;padding:15px 18px;border-radius:10px;width:100%;justify-content:start;font-size:14px;font-weight:600}
+.demo svg:first-child{color:var(--red)}
+.demo svg:last-child{margin-left:auto}
+.demo:hover{background:#f3e8d3}
+label,.caption{display:block;font-size:14px;font-weight:600}
+.row{gap:14px;margin-top:16px}
+.row>*{min-width:0;flex:1}
+.row .step{flex:0 0 138px}
+input,select,.counter{font-weight:400;font-size:15px;display:block;width:100%;border:1px solid var(--line);border-radius:8px;background:white;margin-top:6px;padding:0 12px;height:46px}
+select{cursor:pointer}
+.counter{display:flex;align-items:center;padding:0}
+.counter button{flex:0 0 36px;font-size:20px;height:100%}
+.counter input{appearance:textfield;border:0;text-align:center;min-width:0;margin:0;padding:0;height:38px}
+.counter input::-webkit-inner-spin-button{appearance:none}
+.instruments{display:flex;gap:10px;margin-top:6px}
+.instruments label{position:relative;flex:1;border:1px solid var(--line);border-radius:9px;padding:12px 8px;display:flex;align-items:center;justify-content:center;gap:7px;background:white;cursor:pointer}
+.instruments input{appearance:none;width:15px;height:15px;border-radius:50%;padding:0;margin:0}
+.instruments input:checked{border:4px solid #216658}
+.instruments label:has(:checked){border-color:#28675a;background:#edf6f0}
+details{margin:15px 0;font-size:14px}
+summary{cursor:pointer;font-weight:550}
+#submit{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;background:#155346;color:white;font-size:17px;font-weight:650;height:54px;border-radius:9px;margin-top:20px}
+#submit:hover{background:#103d34}
+button:disabled{opacity:.55;cursor:wait}
+#status:not(:empty){margin-top:12px;color:#954023;font-size:14px;overflow-wrap:anywhere}
+.note{text-align:center;margin:22px auto;line-height:2}
+.note svg{width:16px}
+.note a,dialog a{text-decoration:underline;text-underline-offset:3px}
+footer{padding:20px 0;border-top:1px solid #26463720;font-size:13px;color:var(--muted)}
+dialog{border:0;border-radius:16px;color:inherit;max-width:min(510px,94%);padding:28px}
+dialog::backdrop{background:#173c3666}
+dialog p{margin:16px 0}
+dialog button{float:right;font-size:23px}
+iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
+[hidden]{display:none!important}
+@media(max-width:980px){
+ form{padding:26px;gap:22px}section+section{padding-left:22px}
+ .instruments small{display:none}.row .step{flex-basis:116px}
+ .intro p{font-size:15px}.hero{background-position:55% bottom}
 }
-@media screen {
- #practice {flex-basis:100%; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px}
- #practice input[type=number] {width:5em; padding:5px; font:inherit; border:0; border-radius:4px}
- #practice button {padding:6px 12px}
- #play {background:#bcebd8; min-width:6em}
- .beat.current {background:#ffedba; box-shadow:inset 0 0 0 2px #c77b25}
- #position {font-variant-numeric:tabular-nums; min-width:90px}
-}
-@media print {
- #analysis, #hint, dialog {display:none}
- nav {display:none}
- body,article {margin:0; box-shadow:none; background:white}
- article+article {break-before:page}
+@media(max-width:760px){
+ header{height:64px}.brand{font-size:22px;gap:6px}.brand svg{width:28px}nav{gap:14px;font-size:13px}
+ .hero{height:265px;margin-bottom:-54px;background-size:auto 205px;background-position:73% bottom}
+ .intro{padding-top:20px}.intro p{max-width:60%;font-size:14px}.tag{font-size:12px}
+ h1{font-size:clamp(29px,7vw,42px);margin:8px 0}
+ form{display:block;padding:20px;border-radius:14px}h2{font-size:20px;margin-bottom:12px}
+ section+section{border:0;border-top:1px solid var(--line);padding:20px 0 0;margin-top:20px}
+ .drop{min-height:165px;padding:13px 6px;gap:5px}.drop strong{font-size:15px}.drop svg{width:32px;height:32px}
+ .demo{margin-top:10px;padding:11px}.row{gap:9px}.row .step{flex-basis:110px}
+ input,select{font-size:16px;padding:0 6px}.counter button{flex-basis:30px}
+ footer{font-size:12px}.note{padding:0 12px}
 }
 </style>
-<nav><strong>계투정</strong><select aria-label="대금 종류" id="flute"><option value="정악">정악대금</option><option value="산조">산조대금</option></select>
-<button data-step="-12">−12</button><button data-step="-1">−1</button>
-<output></output><button data-step="1">+1</button><button data-step="12">+12</button>
-<button id="reset">원키</button><button id="undo" disabled>되돌리기</button>
-<button id="reviewNext" hidden></button><button id="save">편집본 저장</button><button id="hwpx" hidden>한글 저장</button><button id="print">PDF 저장 · 인쇄</button>
-<div id="practice" role="group" aria-label="구간 연습">
-<button id="play">재생</button><button id="stop">정지</button>
-<label>빠르기 <input id="tempo" type="number" min="30" max="240" required value="90"> BPM</label>
-<label>마디 <input id="fromBar" aria-label="시작 마디" type="number" required></label>
-– <input id="toBar" aria-label="끝 마디" type="number" required>
-<label><input id="loop" type="checkbox"> 반복</label>
-<span id="position"></span>
-<button id="connectMidi">MIDI 연결</button>
-<select id="port" aria-label="재생 출력" hidden style="max-width:160px"><option value="">기본 소리</option></select>
-<button id="midi" title="선택한 구간을 한 번 저장합니다">MIDI 저장</button>
-</div></nav>
-<details id="analysis"><summary>6공 운지 · 키 추천</summary><div id="recommendations"></div></details>
-<div id="hint" role="status">율명이나 쉼표를 눌러 편집하세요.</div>
-<main><article><aside><h1>물결 연습곡</h1>
-            <b class="flute"></b><b class="key"></b><b>9/8</b><b>6관청</b>
-            <b>1 / 1</b></aside>
-            <section><header>1</header><div class="beat"><sup>1</sup><div><div><span data-note="67"></span></div><small><i>물</i></small></div><div><div><span data-note="69"></span></div><small><i>결</i></small></div><div><div><span data-note="70"></span></div><small><i>이</i></small></div></div><div class="beat"><div><div><span data-note="72"></span></div><small><i>흘</i></small></div></div><div class="beat"><div><div><span data-note="70"></span></div><small><i>러</i></small></div><div><div><span></span></div><small><i></i></small></div><div><div><span data-note="69"></span></div><small><i>서</i></small></div></div><div class="beat"><sup>2</sup><div><div><span data-note="67"></span><span data-note="69"></span></div><small><i></i><i></i></small></div><div><div><span data-note="70"></span><span data-note="72"></span></div><small><i></i><i></i></small></div><div><div><span data-note="70"></span><span data-note="69"></span></div><small><i></i><i></i></small></div></div><div class="beat"><div><div><span data-note="67"></span></div><small><i>강</i></small></div></div><div class="beat"><div><div><span data-note="65"></span></div><small><i>에</i></small></div></div><div class="beat"><sup>3</sup><div><div><span data-note="67"></span></div><small><i>봄</i></small></div></div><div class="beat"><div><div><span>－</span></div><small><i></i></small></div></div><div class="beat"><div><div><span>△</span></div><small><i></i></small></div></div><div class="beat"><sup>4</sup><div><div><span data-note="65"></span></div><small><i>바</i></small></div></div><div class="beat"><div><div><span data-note="67"></span></div><small><i>람</i></small></div><div><div><span></span></div><small><i></i></small></div><div><div><span data-note="69"></span></div><small><i>이</i></small></div></div><div class="beat"><div><div><span data-note="70"></span></div><small><i>분</i></small></div></div><div class="beat"><sup>5</sup><div><div><span data-note="72"></span></div><small><i>다</i></small></div></div><div class="beat"><div><div><span data-note="70"></span></div><small><i></i></small></div><div><div><span data-note="69"></span></div><small><i></i></small></div><div><div><span data-note="67"></span></div><small><i></i></small></div></div><div class="beat"><div><div><span data-note="65"></span></div><small><i></i></small></div></div></section><section><header>2</header><div class="beat"><sup>6</sup><div><div><span data-note="67"></span></div><small><i>물</i></small></div></div><div class="beat"><div><div><span data-note="69"></span></div><small><i>결</i></small></div></div><div class="beat"><div><div><span data-note="67"></span></div><small><i>아</i></small></div></div><div class="beat"><sup>7</sup><div><div><span data-note="65"></span></div><small><i></i></small></div><div><div><span data-note="67"></span></div><small><i></i></small></div><div><div><span data-note="69"></span></div><small><i></i></small></div></div><div class="beat"><div><div><span data-note="70"></span></div><small><i>흘</i></small></div></div><div class="beat"><div><div><span data-note="69"></span></div><small><i>러</i></small></div></div><div class="beat"><sup>8</sup><div><div><span data-note="67"></span></div><small><i>라</i></small></div></div><div class="beat"><div><div><span>－</span></div><small><i></i></small></div></div><div class="beat"><div><div><span>△</span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div></section><section><header>3</header><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div></section><section><header>4</header><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div></section><section><header>5</header><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div></section><section><header>6</header><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div></section><section><header>7</header><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div></section><section><header>8</header><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div><div class="beat"><div><div><span></span></div><small><i></i></small></div></div></section><footer><header>박</header><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>10</div><div>11</div><div>12</div><div>13</div><div>14</div><div>15</div></footer></article></main>
-<dialog id="editor" aria-labelledby="heading">
-<form id="edit">
-<h2 id="heading">음표 편집</h2>
-<p id="location"></p>
-<p id="reason" hidden></p><p id="fingers"></p>
-<div id="original" hidden><img alt="원본 오선보"><div></div></div>
-<div class="fields">
-<label>율명 · 실음<select id="pitch"></select></label>
-<label>길이 (박)<input type="text" id="beats" placeholder="예: 1/3" required></label>
-<label>가사<input id="lyric" maxlength="16" autocomplete="off"></label>
+<header>
+<div class="brand"><svg viewBox="0 0 34 38" aria-hidden="true"><rect x="1" y="1" width="32" height="36" rx="5" fill="#b44429" stroke="none"/><path stroke="#fff9e8" d="M8 7h18v24H8zM8 15h18M8 23h18M17 7v24M17 11h9M8 27h9"/></svg>계투정</div>
+<nav><button id="how">사용 안내</button><a href="https://github.com/nelson915/gyetojeong" target="_blank" rel="noopener">GitHub ↗</a></nav>
+</header>
+<div class="hero"><div class="intro"><div class="tag">대금 악보 변환기</div>
+<h1>오선보를 정간보로<b>.</b></h1><p>정악대금과 산조대금에 맞춰 악보를 바꾸고 연주해 보세요.</p></div></div>
+<main>
+<form>
+<section>
+<h2><span>01</span>악보 불러오기</h2>
+<label class="drop">
+<svg viewBox="0 0 40 40"><path d="M25 30h6a7 7 0 0 0 1-14A12 12 0 0 0 9 14a8 8 0 0 0 0 16h6M20 36V16m-7 7 7-7 7 7"/></svg>
+<strong id="filename">악보 파일을 여기에 놓으세요</strong>
+<small id="formats">MusicXML · MXL · XLSX · PDF · JPG · PNG</small>
+<span class="pick">파일 선택</span>
+<input type="file" id="file" aria-label="악보 파일 선택" required accept=".musicxml,.mxl,.xml,.pdf,.jpg,.jpeg,.png,.xlsx">
+</label>
+<button type="button" class="demo" id="demo"><svg viewBox="0 0 24 24"><path d="M9 17V5l12-3v13M9 9l12-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/></svg>두 손 피아노 예제 열기<svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
+</section>
+<section>
+<h2><span>02</span>연주 설정</h2>
+<div class="caption">대금 종류</div>
+<div class="instruments">
+<label><input type="radio" name="flute" value="정악" checked>정악대금 <small>임종 B♭</small></label>
+<label><input type="radio" name="flute" value="산조">산조대금 <small>임종 C♯</small></label></div>
+<div class="row">
+<label>선율 선택<select name="mode">
+<option value="solo">단선율</option><option value="scan">스캔 PDF · 사진</option>
+<option value="1">피아노 · 위 오선</option><option value="2">피아노 · 아래 오선</option></select></label>
+<div class="step"><label for="shift">이조 (반음)</label><div class="counter"><button type="button" aria-label="반음 내리기" id="minus">−</button><input type="number" id="shift" name="shift" value="0" min="-24" max="24" required><button type="button" aria-label="반음 올리기" id="plus">+</button></div></div>
 </div>
-<label>시김새·표현 <select id="ornament"></select></label>
-<button type="button" id="listen">앞뒤 5음 듣기</button>
-<span id="audioStatus" role="status"></span>
-<p>길이는 0.25, 1/3, 1/6처럼 입력하세요. 길이를 바꾸면 뒤의 음이 함께 이동합니다. 반복된 음은 선택한 위치만 바뀝니다.</p>
-<div class="actions"><button type="button" id="cancel">취소</button><button type="submit">적용</button></div>
+<details><summary>세부 설정</summary>
+<div class="row"><label>곡 제목<input name="title" placeholder="파일 이름 사용"></label><label id="part">파트 ID<input name="part" placeholder="첫 파트"></label></div>
+<label id="voice">성부 선택<input name="voice" list="voices" placeholder="자동 또는 성부 번호"><datalist id="voices"><option value="auto">자동</option><option value="highest">최고음</option></datalist></label>
+</details>
+<button id="submit" type="submit">정간보 만들기 <svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
+<div id="status" role="status"></div>
+</section>
 </form>
+<div class="note"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></svg> <span id="privacy">악보는 변환 후 서버의 임시 폴더에서 삭제됩니다.</span></div>
+</main>
+<footer><span>계투정 · 대금 정간보</span><a href="yul.otf" download>율명 글꼴 다운로드 ↓</a></footer>
+<dialog><button aria-label="닫기">×</button><h2>처음 사용하시나요?</h2>
+<p>1. 악보 파일을 고르거나 두 손 피아노 예제를 열어 보세요. 엑셀은 <a href="https://github.com/nelson915/gyetojeong/tree/main/examples" target="_blank" rel="noopener">산들바람 예제</a> 양식에 맞춰 주세요.</p>
+<p>2. 대금 종류와 이조 값을 고르세요. 피아노 악보는 위·아래 오선을 고를 수 있어요. 양손이 다른 파트라면 세부 설정에서 파트 ID와 위 오선을 선택하세요.</p>
+<p>3. 정간보는 오른쪽 열부터 아래로 읽어요. 율명을 눌러 고치거나 재생해 보세요. PDF 인쇄, 한글 문서와 MIDI 저장도 가능해요.</p>
+<p id="limits">사진과 스캔 PDF는 Audiveris 설치가 필요합니다.</p>
+<a href="https://github.com/nelson915/gyetojeong/blob/main/docs/guide.md" target="_blank" rel="noopener">자세한 사용 설명서 ↗</a>
 </dialog>
-<script type="application/json" id="state">{"meter": "9/8", "column": 15, "ornaments": ["농음", "추성", "퇴성", "숨표", "끊기", "트릴"], "lowest": {"정악": 58, "산조": 61}, "events": [{"pitch": 67, "ticks": 1.3333333333333333, "lyric": "물", "measure": "1", "ornament": "", "review": "", "checked": false}, {"pitch": 69, "ticks": 1.3333333333333333, "lyric": "결", "measure": "1", "ornament": "", "review": "", "checked": false}, {"pitch": 70, "ticks": 1.3333333333333333, "lyric": "이", "measure": "1", "ornament": "", "review": "", "checked": false}, {"pitch": 72, "ticks": 4.0, "lyric": "흘", "measure": "1", "ornament": "농음", "review": "", "checked": false}, {"pitch": 70, "ticks": 2.6666666666666665, "lyric": "러", "measure": "1", "ornament": "", "review": "", "checked": false}, {"pitch": 69, "ticks": 1.3333333333333333, "lyric": "서", "measure": "1", "ornament": "", "review": "", "checked": false}, {"pitch": 67, "ticks": 0.6666666666666666, "lyric": "", "measure": "2", "ornament": "", "review": "", "checked": false}, {"pitch": 69, "ticks": 0.6666666666666666, "lyric": "", "measure": "2", "ornament": "", "review": "", "checked": false}, {"pitch": 70, "ticks": 0.6666666666666666, "lyric": "", "measure": "2", "ornament": "", "review": "", "checked": false}, {"pitch": 72, "ticks": 0.6666666666666666, "lyric": "", "measure": "2", "ornament": "", "review": "", "checked": false}, {"pitch": 70, "ticks": 0.6666666666666666, "lyric": "", "measure": "2", "ornament": "", "review": "", "checked": false}, {"pitch": 69, "ticks": 0.6666666666666666, "lyric": "", "measure": "2", "ornament": "", "review": "", "checked": false}, {"pitch": 67, "ticks": 4.0, "lyric": "강", "measure": "2", "ornament": "추성", "review": "", "checked": false}, {"pitch": 65, "ticks": 4.0, "lyric": "에", "measure": "2", "ornament": "숨표", "review": "", "checked": false}, {"pitch": 67, "ticks": 8.0, "lyric": "봄", "measure": "3", "ornament": "퇴성", "review": "", "checked": false}, {"pitch": null, "ticks": 4.0, "lyric": "", "measure": "3", "ornament": "", "review": "", "checked": false}, {"pitch": 65, "ticks": 4.0, "lyric": "바", "measure": "4", "ornament": "", "review": "", "checked": false}, {"pitch": 67, "ticks": 2.6666666666666665, "lyric": "람", "measure": "4", "ornament": "", "review": "", "checked": false}, {"pitch": 69, "ticks": 1.3333333333333333, "lyric": "이", "measure": "4", "ornament": "", "review": "", "checked": false}, {"pitch": 70, "ticks": 4.0, "lyric": "분", "measure": "4", "ornament": "트릴", "review": "", "checked": false}, {"pitch": 72, "ticks": 4.0, "lyric": "다", "measure": "5", "ornament": "", "review": "", "checked": false}, {"pitch": 70, "ticks": 1.3333333333333333, "lyric": "", "measure": "5", "ornament": "", "review": "", "checked": false}, {"pitch": 69, "ticks": 1.3333333333333333, "lyric": "", "measure": "5", "ornament": "", "review": "", "checked": false}, {"pitch": 67, "ticks": 1.3333333333333333, "lyric": "", "measure": "5", "ornament": "", "review": "", "checked": false}, {"pitch": 65, "ticks": 4.0, "lyric": "", "measure": "5", "ornament": "끊기", "review": "", "checked": false}, {"pitch": 67, "ticks": 4.0, "lyric": "물", "measure": "6", "ornament": "", "review": "", "checked": false}, {"pitch": 69, "ticks": 4.0, "lyric": "결", "measure": "6", "ornament": "", "review": "", "checked": false}, {"pitch": 67, "ticks": 4.0, "lyric": "아", "measure": "6", "ornament": "농음", "review": "", "checked": false}, {"pitch": 65, "ticks": 1.3333333333333333, "lyric": "", "measure": "7", "ornament": "", "review": "", "checked": false}, {"pitch": 67, "ticks": 1.3333333333333333, "lyric": "", "measure": "7", "ornament": "", "review": "", "checked": false}, {"pitch": 69, "ticks": 1.3333333333333333, "lyric": "", "measure": "7", "ornament": "", "review": "", "checked": false}, {"pitch": 70, "ticks": 4.0, "lyric": "흘", "measure": "7", "ornament": "", "review": "", "checked": false}, {"pitch": 69, "ticks": 4.0, "lyric": "러", "measure": "7", "ornament": "", "review": "", "checked": false}, {"pitch": 67, "ticks": 8.0, "lyric": "라", "measure": "8", "ornament": "농음", "review": "", "checked": false}, {"pitch": null, "ticks": 4.0, "lyric": "", "measure": "8", "ornament": "", "review": "", "checked": false}], "labels": {"0": "1", "3": "2", "6": "3", "9": "4", "12": "5", "15": "6", "18": "7", "21": "8"}, "pickup": 0.0, "instrument": "정악", "shift": 0, "source": null, "total": 96.0}</script>
+
 <script>
-(() => {
-const tables = {"정악": ["㑲↓7", "㒇↓7", "㒣↓7", "黃↓7", "大↓7", "太↓7", "夾↓7", "姑↓7", "仲↓7", "㽔↓7", "㑣↓6", "侇↓6", "㑲↓6", "㒇↓6", "㒣↓6", "黃↓6", "大↓6", "太↓6", "夾↓6", "姑↓6", "仲↓6", "㽔↓6", "㑣↓5", "侇↓5", "㑲↓5", "㒇↓5", "㒣↓5", "黃↓5", "大↓5", "太↓5", "夾↓5", "姑↓5", "仲↓5", "㽔↓5", "㑣↓4", "侇↓4", "㑲↓4", "㒇↓4", "㒣↓4", "黃↓4", "大↓4", "太↓4", "夾↓4", "姑↓4", "仲↓4", "㽔↓4", "㑣↓3", "侇↓3", "㑲↓3", "㒇↓3", "㒣↓3", "黃↓3", "大↓3", "太↓3", "夾↓3", "姑↓3", "仲↓3", "㽔↓3", "㑣↓2", "侇↓2", "㑲↓2", "㒇↓2", "㒣↓2", "黃↓2", "大↓2", "太↓2", "夾↓2", "姑↓2", "仲↓2", "㽔↓2", "㑣↓", "侇↓", "㑲↓", "㒇↓", "㒣↓", "黃↓", "大↓", "太↓", "夾↓", "姑↓", "仲↓", "㽔↓", "㑣", "侇", "㑲", "㒇", "㒣", "黃", "大", "太", "夾", "姑", "仲", "㽔", "林", "夷", "南", "無", "應", "潢", "汏", "汰", "浹", "㴌", "㳞", "㶋", "淋", "洟", "湳", "潕", "㶐", "㶂", "𣴘", "㳲", "㴺", "㴌↑", "㳞↑", "㶋↑", "淋↑", "洟↑", "湳↑", "潕↑", "㶐↑", "㶂↑", "𣴘↑", "㳲↑", "㴺↑", "㴌↑2", "㳞↑2", "㶋↑2", "淋↑2", "洟↑2", "湳↑2", "潕↑2", "㶐↑2", "㶂↑2", "𣴘↑2", "㳲↑2", "㴺↑2", "㴌↑3", "㳞↑3", "㶋↑3", "淋↑3", "洟↑3", "湳↑3", "潕↑3", "㶐↑3", "㶂↑3", "𣴘↑3", "㳲↑3", "㴺↑3", "㴌↑4", "㳞↑4", "㶋↑4", "淋↑4", "洟↑4", "湳↑4", "潕↑4", "㶐↑4", "㶂↑4", "𣴘↑4", "㳲↑4", "㴺↑4", "㴌↑5", "㳞↑5", "㶋↑5", "淋↑5", "洟↑5", "湳↑5", "潕↑5", "㶐↑5", "㶂↑5", "𣴘↑5", "㳲↑5", "㴺↑5", "㴌↑6"], "산조": ["㽔↓8", "㑣↓7", "侇↓7", "㑲↓7", "㒇↓7", "㒣↓7", "黃↓7", "大↓7", "太↓7", "夾↓7", "姑↓7", "仲↓7", "㽔↓7", "㑣↓6", "侇↓6", "㑲↓6", "㒇↓6", "㒣↓6", "黃↓6", "大↓6", "太↓6", "夾↓6", "姑↓6", "仲↓6", "㽔↓6", "㑣↓5", "侇↓5", "㑲↓5", "㒇↓5", "㒣↓5", "黃↓5", "大↓5", "太↓5", "夾↓5", "姑↓5", "仲↓5", "㽔↓5", "㑣↓4", "侇↓4", "㑲↓4", "㒇↓4", "㒣↓4", "黃↓4", "大↓4", "太↓4", "夾↓4", "姑↓4", "仲↓4", "㽔↓4", "㑣↓3", "侇↓3", "㑲↓3", "㒇↓3", "㒣↓3", "黃↓3", "大↓3", "太↓3", "夾↓3", "姑↓3", "仲↓3", "㽔↓3", "㑣↓2", "侇↓2", "㑲↓2", "㒇↓2", "㒣↓2", "黃↓2", "大↓2", "太↓2", "夾↓2", "姑↓2", "仲↓2", "㽔↓2", "㑣↓", "侇↓", "㑲↓", "㒇↓", "㒣↓", "黃↓", "大↓", "太↓", "夾↓", "姑↓", "仲↓", "㽔↓", "㑣", "侇", "㑲", "㒇", "㒣", "黃", "大", "太", "夾", "姑", "仲", "㽔", "林", "夷", "南", "無", "應", "潢", "汏", "汰", "浹", "㴌", "㳞", "㶋", "淋", "洟", "湳", "潕", "㶐", "㶂", "𣴘", "㳲", "㴺", "㴌↑", "㳞↑", "㶋↑", "淋↑", "洟↑", "湳↑", "潕↑", "㶐↑", "㶂↑", "𣴘↑", "㳲↑", "㴺↑", "㴌↑2", "㳞↑2", "㶋↑2", "淋↑2", "洟↑2", "湳↑2", "潕↑2", "㶐↑2", "㶂↑2", "𣴘↑2", "㳲↑2", "㴺↑2", "㴌↑3", "㳞↑3", "㶋↑3", "淋↑3", "洟↑3", "湳↑3", "潕↑3", "㶐↑3", "㶂↑3", "𣴘↑3", "㳲↑3", "㴺↑3", "㴌↑4", "㳞↑4", "㶋↑4", "淋↑4", "洟↑4", "湳↑4", "潕↑4", "㶐↑4", "㶂↑4", "𣴘↑4", "㳲↑4", "㴺↑4", "㴌↑5", "㳞↑5", "㶋↑5", "淋↑5", "洟↑5", "湳↑5", "潕↑5", "㶐↑5", "㶂↑5", "𣴘↑5"]};
-const $ = selector => document.querySelector(selector);
-const state = JSON.parse($('#state').textContent);
-const {events, source} = state;
-let questions = [];
-let lastReviewed = -1;
-
-function reviewReason(event, index) {
-  if (event.checked) return '';
-  if (event.review) return event.review;
-  const left = events[index-1]?.pitch;
-  const right = events[index+1]?.pitch;
-  if (event.pitch !== null && left != null && right != null &&
-      Math.abs(left-right) <= 3 && Math.abs(left-event.pitch) >= 12 &&
-      Math.abs(right-event.pitch) >= 12) {
-    return '앞뒤 음과 한 옥타브 이상 차이 납니다. 옥타브를 확인하세요.';
-  }
-  return '';
+const $=s=>document.querySelector(s);
+const form=$('form'), fields=form.elements, file=$('#file'), demo=$('#demo');
+const statusLine=$('#status'), submit=$('#submit');
+const standalone=document.documentElement.dataset.static==='yes';
+const maxSize=standalone?8:32;
+if(standalone){
+  file.accept='.musicxml,.mxl,.xml,.xlsx';
+  $('#formats').textContent='MusicXML · MXL · XLSX';
+  fields.mode.querySelector('[value=scan]').remove();
+  $('#privacy').innerHTML='악보는 이 기기에서만 처리됩니다. PDF·사진은 <a href="https://github.com/nelson915/gyetojeong#readme" target="_blank" rel="noopener">설치판</a>을 이용하세요.';
+  $('#limits').textContent='처음 변환할 때 약 16MB의 도구를 내려받습니다. PDF와 사진 인식은 설치판에서 이용하세요.';
 }
-
-$('#reviewNext').onclick = () => {
-  const index = questions.find(i => i > lastReviewed) ?? questions[0];
-  if (index === undefined) return;
-  main.querySelector('span[data-index="'+index+'"]').scrollIntoView({block:'center'});
-  editNote(index);
+$('#formats').textContent+=' · 최대 '+maxSize+'MB';
+$('#how').onclick=()=>$('dialog').showModal();
+$('dialog button').onclick=()=>$('dialog').close();
+$('#minus').onclick=()=>fields.shift.stepDown();
+$('#plus').onclick=()=>fields.shift.stepUp();
+function update(){
+  $('#voice').hidden=!['1','2'].includes(fields.mode.value);
+  $('#part').hidden=/\.xlsx$/i.test(file.files[0]?.name);
+}
+file.onchange=()=>{
+  const name=file.files[0]?.name||'';
+  $('#filename').textContent=name||'악보 파일을 여기에 놓으세요';
+  $('.pick').textContent=name?'파일 변경':'파일 선택';
+  fields.mode.value=/\.(png|jpe?g)$/i.test(name)&&!standalone?'scan':'solo';
+  fields.part.value=fields.voice.value='';
+  statusLine.textContent='';
+  update();
 };
-
-const flute = $('#flute');
-flute.value = state.instrument;
-let shift = state.shift;
-const historyStack = [];
-let selected;
-const editor = $('#editor');
-const main = $('main');
-const pitch = $('#pitch');
-const lyric = $('#lyric');
-const beats = $('#beats');
-const ornament = $('#ornament');
-ornament.replaceChildren(new Option('없음',''), ...state.ornaments.map(name => new Option(name,name)));
-beats.oninput = () => beats.setCustomValidity('');
-
-function beatText(units) {
-  if (units % 3 === 0) return String(units/24);
-  const divisor = [12,8,6,4,3,2,1].find(n => units%n === 0);
-  return (units/divisor)+'/'+(24/divisor);
-}
-
-// 국립남도국악원 『대금』 14쪽. 전폐음부터 반음 단위, 제1공부터 제6공 순서.
-// 1 막기, 0 열기, h 반공. 공백으로 대체 운지를 구분한다.
-const charts = {
-  정악: {
-    patterns: {
-      0:'111111', 2:'111110', 3:'111100', 5:'111000',
-      7:'110000 110001', 8:'101001 101000', 9:'100001 100000', 10:'011001 000000',
-      12:'011111 111111', 14:'111110', 15:'111100', 17:'111000',
-      19:'110000', 20:'101000', 21:'100000', 22:'000001 000000',
-      24:'011101 111000 111001 011100', 26:'110001 1h0001',
-      27:'100011 100001 100000', 29:'000111 000000'
-    },
-    // 김정승 『창작을 위한 국악기 이해와 활용』 144, 146쪽 악보 1·2.
-    top:35, missing:[], half:[1,6,13,30], widen:[4,11,33,35], narrow:[],
-    difficult:[34,35], extended:[30,31,32,33,34,35]
-  },
-  산조: {
-    patterns: {
-      0:'111111', 2:'111110', 3:'111101', 4:'111100', 5:'111000',
-      7:'110000', 9:'100000', 10:'011001',
-      12:'011111', 14:'111110', 15:'111101', 16:'111100', 17:'111000',
-      19:'110000', 21:'100000', 22:'000001',
-      24:'011111', 26:'110001', 27:'1h0000', 28:'100000', 29:'000111'
-    },
-    top:31, missing:[1,13], half:[3,15,26,27], widen:[], narrow:[2,10,14,22],
-    difficult:[], extended:[]
-  }
-};
-
-function fingering(actual) {
-  const chart = charts[flute.value];
-  const n = actual - state.lowest[flute.value];
-  const patterns = chart.patterns[n]?.split(' ') || [];
-  const reasons = [];
-  const outside = n < 0 || n > chart.top;
-  const unknown = !outside && !patterns.length;
-  const half = chart.half.includes(n);
-  const adjust = chart.widen.includes(n) || chart.narrow.includes(n);
-  const difficult = chart.difficult.includes(n);
-  const extended = chart.extended.includes(n);
-  if (outside) reasons.push('교재 음역 밖');
-  if (chart.missing.includes(n)) reasons.push('음역표 미수록');
-  if (half) reasons.push('반공 확인');
-  if (adjust) reasons.push(chart.widen.includes(n) ? '취구 넓힘' : '취구 좁힘');
-  if (difficult) reasons.push('매우 어려움');
-  if (extended) reasons.push('확장 음역');
-  if (unknown) reasons.push('운지 미확인');
-  const cross = patterns.length && patterns.every(p => /0.*1/.test(p));
-  if (cross) reasons.push('교차운지');
-  const register = outside ? '' : ['저취','평취','역취'][Math.floor(n/12)];
-  const cost = 8*difficult + 4*half + 3*adjust + 2*unknown + extended + Number(cross);
-  return {outside, half, adjust, unknown, register, patterns, reasons, cost};
-}
-
-function describe(actual) {
-  const info = fingering(actual);
-  const holes = info.patterns.map(pattern => pattern.replace(/[01h]/g, c =>
-    ({'1':'●','0':'○',h:'◐'})[c])).join(' / ');
-  return [info.register, holes, ...info.reasons].filter(Boolean).join(' · ');
-}
-
-function showFingering() {
-  $('#fingers').textContent = pitch.value === '' ? '쉼표' :
-    describe(Number(pitch.value)+shift)+'　(1→6공 · ● 막기 ○ 열기 ◐ 반공)';
-}
-
-function shiftName(value) {
-  return value ? (value > 0 ? '+' : '') + value+' 반음' : '원키';
-}
-
-function compareNotes(panel, counts, candidate) {
-  const details = element(panel,'details');
-  element(details,'summary',shiftName(candidate)+' 적용 전후 비교');
-  const changes = [];
-  function burden(info) {
-    return info.outside ? Infinity : info.cost;
-  }
-  for (const [midi, item] of counts) {
-    const before = fingering(midi+shift);
-    const after = fingering(midi+candidate);
-    const from = before.reasons.join(', ') || '기본 운지';
-    const to = after.reasons.join(', ') || '기본 운지';
-    if (from === to) continue;
-    const name = tables[flute.value][midi+candidate+24];
-    const trend = burden(before) > burden(after) ? '부담 감소' :
-      burden(before) < burden(after) ? '부담 증가' : '변화';
-    changes.push({count:item.count, text:trend+' · '+yul(midi)+' ('+from+') → '+
-      name+' ('+to+') · '+item.count+'회'});
-  }
-  changes.sort((a,b) => b.count-a.count);
-  for (const change of changes) element(details,'div',change.text);
-  if (!changes.length) element(details,'div','확인할 항목이 같습니다.');
-}
-
-function compareKeys() {
-  const panel = $('#recommendations');
-  const summary = $('#analysis summary');
-  panel.replaceChildren();
-  const notes = events.filter(e => e.pitch !== null);
-  if (!notes.length) {
-    summary.textContent = '키 추천 · 음표가 없습니다';
-    return;
-  }
-  // Group repeated pitches before testing the 49 transpositions.
-  const counts = new Map();
-  for (const event of notes) {
-    const item = counts.get(event.pitch) || {count:0, short:0};
-    item.count++;
-    if (event.ticks <= 2) item.short++;
-    counts.set(event.pitch,item);
-  }
-  function evaluate(key) {
-    const row = {key, outside:0, unknown:0, half:0, adjust:0, cost:0};
-    for (const [midi, item] of counts) {
-      const info = fingering(midi + key);
-      for (const field of ['outside','unknown','half','adjust']) {
-        if (info[field]) row[field] += item.count;
-      }
-      row.cost += info.cost*item.count + (info.half || info.adjust ? 2*item.short : 0);
+file.ondragover=()=>$('.drop').classList.add('over');
+file.ondragleave=file.ondrop=()=>$('.drop').classList.remove('over');
+fields.mode.onchange=update;
+update();
+let worker;
+function processScore(buffer,options){
+  worker??=new Worker('worker.js');
+  return new Promise((resolve,reject)=>{
+    function fail(){
+      worker.terminate();
+      worker=null;
+      clearTimeout(timeout);
+      reject(Error('변환 도구를 실행하지 못했어요. 연결을 확인하거나 더 작은 파일로 다시 시도해 주세요.'));
     }
-    return row;
-  }
-  const ranking = Array.from({length:49}, (_,i) => evaluate(i-24));
-  const current = ranking[shift+24];
-  ranking.sort((a,b) => a.outside-b.outside || a.cost-b.cost ||
-    Math.abs(a.key)-Math.abs(b.key) || a.key-b.key);
-  const best = ranking[0];
-  summary.textContent = '6공 운지 · 추천 '+shiftName(best.key)+'　|　현재 음역 밖 '+
-    current.outside+'회 · 반공 확인 '+current.half+'회 · 취구 조절 '+current.adjust+'회';
-  const table = element(panel,'table');
-  const header = element(table,'tr');
-  for (const name of ['이조','음역 밖','운지 미확인','반공 확인','취구 조절','선택']) {
-    element(header,'th',name);
-  }
-  const choices = ranking.filter(row => row !== current).slice(0,3);
-  for (const row of [current,...choices]) {
-    const tr = element(table,'tr');
-    element(tr,'td',shiftName(row.key)+(row === best ? ' ★' : ''));
-    for (const value of [row.outside,row.unknown,row.half,row.adjust]) element(tr,'td',value+'회');
-    const cell = element(tr,'td');
-    if (row === current) cell.textContent = '현재';
-    else {
-      const button = element(cell,'button','적용');
-      button.dataset.shift = row.key;
-      button.setAttribute('aria-label',shiftName(row.key)+' 적용');
-      button.onclick = () => update(row.key);
-    }
-  }
-  element(panel,'p','★ 추정 추천 · 음역 밖 음을 먼저 줄이고 반공, 취구 조절, 교차운지, 미확인 운지와 확장 고음에 부담을 더합니다. 반 박 이하의 반공·취구 조절은 더 어렵게 봅니다. 항목별 횟수는 겹칠 수 있습니다.');
-  for (const choice of choices) compareNotes(panel, counts, choice.key);
-  const issues = element(panel,'div');
-  issues.className = 'issues';
-  for (const [midi, item] of counts) {
-    const info = fingering(midi+shift);
-    if (!info.reasons.length) continue;
-    if (!issues.childElementCount) element(issues,'p','현재 키에서 확인할 음 · 누르면 첫 위치의 운지를 볼 수 있습니다.');
-    const button = element(issues,'button',yul(midi)+' '+item.count+'회 · '+info.reasons.join(', '));
-    button.onclick = () => editNote(events.findIndex(e => e.pitch === midi));
-  }
-}
-
-function yul(midi) {
-  return tables[flute.value][midi + shift + 24];
-}
-
-function update(value) {
-  stopPractice();
-  shift = Math.min(24, Math.max(-24, value));
-  const key = (shift > 0 ? '+' : '') + shift + ' 반음';
-  $('output').textContent = key;
-  document.querySelectorAll('.flute').forEach(el => el.textContent =
-    flute.value + '대금\n林 ' + (flute.value === '정악' ? 'B♭' : 'C♯'));
-  document.querySelectorAll('.key').forEach(el => el.textContent = shift ? key : '원키');
-  document.querySelectorAll('[data-note]').forEach(el => {
-    const text = yul(Number(el.dataset.note));
-    el.textContent = text;
-    const actual = Number(el.dataset.note)+shift;
-    el.title = describe(actual);
-    el.toggleAttribute('data-review', fingering(actual).reasons.length > 0);
-    el.style.fontSize = Array.from(text).length > 1 ? (!el.matches(':only-child') ? '6pt' : '10pt') : '';
-  });
-  compareKeys();
-}
-
-function element(parent, tag, text='') {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  parent.append(node);
-  return node;
-}
-
-function drawBeat(cell, slots, label) {
-  cell.replaceChildren();
-  if (label) element(cell, 'sup', label);
-  const offsets = Object.keys(slots || {}).map(Number);
-  const size = [1,2,3,4,6,8,12,24].find(n => offsets.every(i => i%(24/n) === 0));
-  const step = 24/size;
-  const width = size >= 4 ? 2 : 1;
-  cell.dataset.lines = size/width;
-  for (let start=0; start<24; start+=step*width) {
-    const half = element(cell, 'div');
-    const notes = element(half, 'div');
-    const words = element(half, 'small');
-    const count = width === 2 && slots?.[start+step] !== undefined ? 2 : 1;
-    for (let offset = start; offset < start+count*step; offset+=step) {
-      const index = slots?.[offset];
-      const mark = element(notes, 'span');
-      const word = element(words, 'i');
-      if (index === undefined) continue;
-      if (index === -1) { mark.textContent = '－'; continue; }
-      const event = events[index];
-      if (event.pitch === null) mark.textContent = '△';
-      else mark.dataset.note = event.pitch;
-      mark.dataset.index = word.dataset.index = index;
-      if (event.ornament) mark.dataset.mark = event.ornament;
-      if (reviewReason(event, index)) mark.dataset.check = '';
-      mark.tabIndex = 0;
-      mark.setAttribute('role','button');
-      word.textContent = event.lyric;
-      if (event.lyric.length > 1) word.style.fontSize = Math.min(7,20/event.lyric.length)+'pt';
-    }
-  }
-}
-
-function redraw() {
-  const begin = state.pickup ? state.column*24 - Math.round(state.pickup*24) : 0;
-  let tick = begin;
-  const grid = [];
-  events.forEach((event, index) => {
-    const beat = Math.floor(tick/24);
-    (grid[beat] ??= [])[tick%24] = index;
-    tick += Math.round(event.ticks*6);
-    if (event.pitch !== null && tick > (beat+1)*24) grid[beat+1] = [-1];
-  });
-  const pages = Math.ceil(tick/(state.column*8*24));
-  while (main.childElementCount > pages) main.lastElementChild.remove();
-  while (main.childElementCount < pages) main.append(main.firstElementChild.cloneNode(true));
-  main.querySelectorAll('article').forEach((page, i) => {
-    page.querySelector('aside b:last-child').textContent = (i+1)+' / '+pages;
-  });
-  main.querySelectorAll('.beat').forEach((cell, i) => drawBeat(cell, grid[i], state.labels[i]));
-  setScoreLength(tick - begin, begin);
-  const delta = tick-begin-Math.round(state.total*6);
-  $('#hint').textContent = delta ? '원곡보다 '+beatText(Math.abs(delta))+'박 '+(delta>0?'길어졌습니다.':'짧아졌습니다.')+
-    ' 마디 경계를 확인하세요.' : '율명이나 쉼표를 눌러 편집하세요.';
-  questions = [];
-  events.forEach((event, i) => { if (reviewReason(event, i)) questions.push(i); });
-  $('#reviewNext').hidden = !questions.length;
-  $('#reviewNext').textContent = '인식 확인 '+questions.length+'개 ›';
-  $('#undo').disabled = !historyStack.length;
-  update(shift);
-}
-
-function editNote(index) {
-  stopPractice();
-  selected = index;
-  const reason = reviewReason(events[index], index);
-  if (reason) lastReviewed = index;
-  $('#reason').hidden = !reason;
-  $('#reason').textContent = reason+' 적용하면 확인을 마칩니다.';
-  $('#audioStatus').textContent = '';
-  const event = events[index];
-  let where = event.measure ? '원본 '+event.measure+'마디' : (index+1)+'번째 음';
-  if (source) {
-    const [key, position] = source.points[index];
-    const [page, system] = key.split('-');
-    where += ' · '+page+'쪽 '+system+'단';
-    $('#original').hidden = false;
-    $('#original img').src = 'data:image/png;base64,'+source.images[key];
-    $('#original div').style.left = position+'%';
-  }
-  $('#location').textContent = where+' · '+flute.value+'대금';
-  pitch.replaceChildren(new Option('△ 쉼표',''));
-  for (let note=0; note<=127; note++) {
-    const actual = note + shift;
-    const name = ['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'][(actual%12+12)%12];
-    pitch.add(new Option(yul(note)+'  ·  '+name+(Math.floor(actual/12)-1),note));
-  }
-  pitch.value = event.pitch ?? '';
-  beats.setCustomValidity('');
-  beats.value = beatText(Math.round(event.ticks*6));
-  ornament.value = event.ornament || '';
-  ornament.disabled = pitch.value === '';
-  lyric.value = event.lyric;
-  lyric.disabled = pitch.value === '';
-  showFingering();
-  editor.showModal();
-}
-
-main.onclick = e => {
-  const node = e.target.closest('[data-index]');
-  if (node) editNote(Number(node.dataset.index));
-};
-main.onkeydown = e => {
-  if (e.target.hasAttribute('data-index') && ['Enter',' '].includes(e.key)) {
-    e.preventDefault();
-    e.target.click();
-  }
-};
-pitch.onchange = () => { showFingering(); ornament.disabled = lyric.disabled = pitch.value === ''; };
-let audio;
-// One unit is 1/24 of a jeonggan, including compound meters.
-const tempo = $('#tempo'), firstBar = $('#fromBar'), lastBar = $('#toBar');
-const play = $('#play'), position = $('#position');
-const barUnits = (state.meter.endsWith("/8") ? parseInt(state.meter)/3 : parseInt(state.meter)) * 24;
-const pickupUnits = Math.round(state.pickup * 24);
-let scoreLength, gridOffset, cells;
-let session = null, paused = 0, currentCell;
-
-function setScoreLength(length, offset) {
-  scoreLength = length;
-  gridOffset = offset;
-  cells = main.querySelectorAll('.beat');
-  const min = pickupUnits ? 0 : 1;
-  const max = Math.max(min, Math.ceil((length - pickupUnits) / barUnits));
-  const full = !lastBar.max || lastBar.value === lastBar.max;
-  for (const field of [firstBar, lastBar]) {
-    field.min = min;
-    field.max = max;
-    field.value = field.value === '' ? min : Math.min(max, field.valueAsNumber);
-  }
-  if (full) lastBar.value = max;
-}
-
-function selection() {
-  for (const field of [tempo, firstBar, lastBar]) {
-    if (!field.reportValidity()) return;
-  }
-  if (+firstBar.value > +lastBar.value) {
-    position.textContent = '마디 순서를 확인하세요';
-    return;
-  }
-  const start = Math.max(0, pickupUnits + (+firstBar.value - 1) * barUnits);
-  const end = Math.min(scoreLength, pickupUnits + +lastBar.value * barUnits);
-  const notes = [];
-  let tick = 0;
-  for (const event of events) {
-    const next = tick + Math.round(event.ticks * 6);
-    if (event.pitch !== null && next > start && tick < end) {
-      const key = event.pitch + shift;
-      if (key < 0 || key > 127) {
-        position.textContent = 'MIDI 음역 초과 · 이조를 확인하세요';
-        return;
-      }
-      notes.push({key, at:Math.max(0, tick-start), end:Math.min(next,end)-start});
-    }
-    tick = next;
-    if (tick >= end) break;
-  }
-  if (end > start) return {start, length:end-start, notes, seconds:60 / +tempo.value / 24};
-}
-
-const port = $('#port');
-let access;
-port.onchange = () => stopPractice();
-$('#connectMidi').onclick = async () => {
-  stopPractice();
-  if (!navigator.requestMIDIAccess) {
-    position.textContent = 'MIDI 연결 미지원 · 파일로 저장하세요';
-    return;
-  }
-  $('#connectMidi').disabled = true;
-  try {
-    access ??= await navigator.requestMIDIAccess();
-    access.onstatechange = () => {
-      if (session?.output?.state === 'disconnected') {
-        stopPractice();
-        port.value = '';
-        position.textContent = 'MIDI 연결 끊김';
-      }
+    const timeout=setTimeout(fail,90000);
+    worker.onerror=fail;
+    worker.onmessage=({data})=>{
+      clearTimeout(timeout);
+      if(data.error) reject(Error(data.error));
+      else resolve(data.bytes);
     };
-    const outputs = [...access.outputs.values()].filter(o => o.state === 'connected');
-    port.replaceChildren(new Option('기본 소리',''), ...outputs.map(o => new Option(o.name,o.id)));
-    port.hidden = !outputs.length;
-    position.textContent = outputs.length ? '출력을 선택하세요' : 'MIDI 출력 없음';
-  } catch {
-    position.textContent = 'MIDI 권한을 확인하세요';
-  } finally {
-    $('#connectMidi').disabled = false;
-  }
+    worker.postMessage({buffer,options},[buffer]);
+  });
+}
+window.makeHangul=async data=>new Response(await processScore(new TextEncoder().encode(data).buffer));
+window.onpopstate=()=>{
+  $('iframe')?.remove();
+  document.body.style.overflow='';
+  submit.focus({preventScroll:true});
 };
-
-function stopPractice(keep = false) {
-  if (session) {
-    clearInterval(session.timer);
-    for (const tone of session.tones) tone.stop();
-    if (session.output?.state === 'connected') {
-      session.output.clear();
-      for (const key of session.keys) session.output.send([128,key,0]);
-    }
-    session = null;
-  }
-  play.textContent = keep ? '이어 재생' : '재생';
-  if (!keep) {
-    paused = 0;
-    currentCell?.classList.remove('current');
-    currentCell = null;
-    position.textContent = (pickupUnits ? '0–' : '1–')+lastBar.max+'마디';
+async function openScore(score,options){
+  const ext='.'+score.name.split('.').pop().toLowerCase();
+  if(!file.accept.split(',').includes(ext)) throw Error('지원 형식을 확인해 주세요. '+$('#formats').textContent);
+  if(!score.size||score.size>maxSize*1024**2) throw Error(maxSize+'MB 이하의 비어 있지 않은 악보를 선택하세요.');
+  options.ext=ext;
+  options.title=options.title||score.name.replace(/\.[^.]+$/,'');
+  if(standalone){
+    statusLine.textContent=worker?'정간보를 만드는 중입니다…':'변환 도구를 준비하고 있어요. 처음에는 시간이 조금 걸려요…';
+    const bytes=await processScore(await score.arrayBuffer(),options);
+    history.pushState({},'', '#score');
+    const frame=document.createElement('iframe');
+    frame.title='정간보 편집기';
+    frame.srcdoc=new TextDecoder().decode(bytes);
+    document.body.append(frame);
+    document.body.style.overflow='hidden';
+  }else{
+    const response=await fetch('/convert?'+new URLSearchParams(options),{method:'POST',headers:{'X-Score':'1'},body:score});
+    if(!response.ok) throw Error(await response.text());
+    location.assign(URL.createObjectURL(await response.blob()));
   }
 }
-$('#stop').onclick = () => stopPractice();
-for (const field of [firstBar,lastBar,tempo]) field.oninput = () => stopPractice();
-window.addEventListener('pagehide', () => stopPractice());
-
-function highlight(unit) {
-  const cell = cells[Math.floor((gridOffset + unit) / 24)];
-  if (!cell || cell === currentCell) return;
-  currentCell?.classList.remove('current');
-  currentCell = cell;
-  cell.classList.add('current');
-  const bar = Math.floor((unit - pickupUnits) / barUnits) + 1;
-  const beat = Math.floor((gridOffset + unit) % barUnits / 24) + 1;
-  position.textContent = bar+'마디 '+beat+'박';
-  const box = cell.getBoundingClientRect();
-  if (box.top < $('nav').offsetHeight || box.bottom > innerHeight ||
-      box.left < 0 || box.right > innerWidth) cell.scrollIntoView({block:'center',inline:'center'});
-}
-
-function scheduleTone(run, key, start, end) {
-  if (run.output) {
-    const base = run.midiEpoch;
-    run.keys.add(key);
-    run.output.send([144,key,88],base + start*1000);
-    run.output.send([128,key,0],base + end*1000);
-    return;
-  }
-  const tone = audio.createOscillator(), volume = audio.createGain();
-  tone.frequency.value = 440 * 2**((key-69)/12);
-  const edge = Math.min(.025, (end-start)/3);
-  volume.gain.setValueAtTime(0,start);
-  volume.gain.linearRampToValueAtTime(.14,start+edge);
-  volume.gain.setValueAtTime(.14,end-edge);
-  volume.gain.linearRampToValueAtTime(0,end);
-  tone.connect(volume).connect(audio.destination);
-  run.tones.add(tone);
-  tone.onended = () => run.tones.delete(tone);
-  tone.start(start);
-  tone.stop(end);
-}
-
-// Schedule ahead on the audio clock so UI updates do not determine note timing.
-function advance(run) {
-  const now = audio.currentTime;
-  const duration = run.seconds * run.length;
-  while (now >= run.origin + duration) {
-    if (!$('#loop').checked) return stopPractice();
-    run.origin += duration;
-    run.index = run.ahead;
-    run.ahead = 0;
-  }
-  highlight(run.start + Math.max(0,(now-run.origin)/run.seconds));
-  while (run.index < run.notes.length) {
-    const note = run.notes[run.index];
-    const start = run.origin + note.at * run.seconds;
-    if (start > now + .12) break;
-    const end = run.origin + note.end * run.seconds;
-    if (end > now) scheduleTone(run, note.key, Math.max(start,now,run.resumeAt), end);
-    run.index++;
-  }
-  // Queue the next downbeat before the timer crosses the loop boundary.
-  if ($('#loop').checked && now + .12 >= run.origin + duration) {
-    while (run.ahead < run.notes.length) {
-      const note = run.notes[run.ahead];
-      const start = run.origin + duration + note.at * run.seconds;
-      if (start > now + .12) break;
-      scheduleTone(run,note.key,start,run.origin + duration + note.end * run.seconds);
-      run.ahead++;
+async function start(example){
+  submit.disabled=demo.disabled=true;
+  statusLine.textContent='악보를 읽고 있어요…';
+  if(matchMedia('(max-width:760px)').matches) statusLine.scrollIntoView({block:'center'});
+  try{
+    const options={instrument:fields.flute.value,shift:fields.shift.value,mode:fields.mode.value};
+    if(example){
+      const response=await fetch(standalone?'demo.musicxml':'/demo');
+      if(!response.ok) throw Error('예제 악보를 불러오지 못했어요.');
+      await openScore(new File([await response.blob()],'두 손.musicxml'),{...options,mode:'1'});
+    }else{
+      options.title=fields.title.value.trim();
+      for(const key of ['part','voice']) if(!fields[key].parentElement.hidden) options[key]=fields[key].value.trim();
+      await openScore(file.files[0],options);
     }
-  }
+    statusLine.textContent='';
+  }catch(error){statusLine.textContent=error.message}
+  finally{submit.disabled=demo.disabled=false}
 }
-
-play.onclick = async () => {
-  if (session) {
-    paused = Math.max(0,(audio.currentTime-session.origin)/session.seconds) % session.length;
-    return stopPractice(true);
-  }
-  const run = selection();
-  if (!run) return;
-  play.disabled = true;
-  try {
-    audio ??= new AudioContext();
-    run.tones = new Set();
-    run.keys = new Set();
-    run.ahead = 0;
-    if (port.value) {
-      run.output = access.outputs.get(port.value);
-      if (run.output?.state !== 'connected') {
-        position.textContent = 'MIDI를 다시 연결하세요';
-        return;
-      }
-    }
-    session = run;
-    run.origin = audio.currentTime - paused * run.seconds;
-    await audio.resume();
-    if (run.output) await run.output.open();
-    if (session !== run) return;
-    run.midiEpoch = performance.now() - audio.currentTime * 1000;
-    run.resumeAt = audio.currentTime + .03;
-    run.origin = run.resumeAt - paused * run.seconds;
-    run.index = run.notes.findIndex(n => n.end > paused);
-    if (run.index < 0) run.index = run.notes.length;
-    play.textContent = '일시정지';
-    run.timer = setInterval(() => {
-      try { advance(run); }
-      catch {
-        stopPractice();
-        position.textContent = '재생 출력 확인 필요';
-      }
-    }, 25);
-    advance(run);
-  } catch {
-    stopPractice();
-    position.textContent = '오디오 설정을 확인하세요';
-  } finally {
-    play.disabled = false;
-  }
-};
-
-function midiFile(run) {
-  // SMF format 0, 480 ticks per quarter. No program change: use the loaded instrument.
-  const [num,den] = state.meter.split('/').map(Number);
-  const scale = den === 8 ? 30 : 20;
-  const micros = Math.round(run.seconds * 480000000 / scale);
-  const track = [0,255,81,3,micros>>16,micros>>8,micros,
-                 0,255,88,4,num,Math.log2(den),den===8 ? 36 : 24,8];
-  let previous = 0;
-  function delta(unit) {
-    let value = (unit-previous)*scale;
-    const bytes = [value & 127];
-    while (value >= 128) {
-      value = Math.floor(value/128);
-      bytes.unshift(128 | (value & 127));
-    }
-    track.push(...bytes);
-    previous = unit;
-  }
-  for (const note of run.notes) {
-    delta(note.at);
-    track.push(144,note.key,88);
-    delta(note.end);
-    track.push(128,note.key,0);
-  }
-  delta(run.length);
-  track.push(255,47,0);
-  const size = track.length;
-  return new Uint8Array([77,84,104,100,0,0,0,6,0,0,0,1,1,224,
-    77,84,114,107,size>>>24,size>>>16,size>>>8,size,...track]);
-}
-
-$('#midi').onclick = () => {
-  const run = selection();
-  if (!run) return;
-  const link = document.createElement('a');
-  link.download = $('h1').textContent+'_'+flute.value+'대금.mid';
-  link.href = URL.createObjectURL(new Blob([midiFile(run)], {type:'audio/midi'}));
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-};
-
-let playing = [];
-function stopPreview() {
-  for (const tone of playing) tone.stop();
-  playing = [];
-  $('#listen').textContent = '앞뒤 5음 듣기';
-}
-editor.addEventListener('close', stopPreview);
-$('#listen').onclick = async () => {
-  if (playing.length) return stopPreview();
-  try {
-    audio ??= new AudioContext();
-    await audio.resume();
-    if (!editor.open) return;
-    const next = [];
-    let time = audio.currentTime + .04;
-    for (let i=Math.max(0,selected-2); i<=Math.min(events.length-1,selected+2); i++) {
-      const midi = i === selected ? (pitch.value === '' ? null : Number(pitch.value)) : events[i].pitch;
-      const duration = Math.min(1.5, events[i].ticks * .15);
-      if (midi !== null) {
-        const tone = audio.createOscillator();
-        const volume = audio.createGain();
-        tone.frequency.value = 440 * 2**((midi+shift-69)/12);
-        volume.gain.setValueAtTime(0,time);
-        volume.gain.linearRampToValueAtTime(i===selected ? .2 : .1,time+.012);
-        volume.gain.linearRampToValueAtTime(0,time+duration*.96);
-        tone.connect(volume).connect(audio.destination);
-        tone.start(time);
-        tone.stop(time+duration);
-        next.push(tone);
-      }
-      time += duration;
-    }
-    if (!next.length) {
-      $('#audioStatus').textContent = '모두 쉼표입니다.';
-      return;
-    }
-    playing = next;
-    $('#listen').textContent = '정지';
-    next[next.length-1].onended = () => { if (playing===next) stopPreview(); };
-  } catch {
-    stopPreview();
-    $('#audioStatus').textContent = '브라우저의 오디오 설정을 확인하세요.';
-  }
-};
-$('#cancel').onclick = () => editor.close();
-$('#edit').onsubmit = e => {
-  e.preventDefault();
-  const event = events[selected];
-  const parts = beats.value.trim().split('/');
-  const exact = 24*Number(parts[0])/Number(parts[1] ?? 1);
-  const units = Math.round(exact);
-  if (parts.length>2 || !Number.isFinite(exact) || Math.abs(exact-units)>1e-6 ||
-      units<3 || units>3072 || (units%4 && units%3)) {
-    beats.setCustomValidity('1/8박 또는 1/6박 단위로 최대 128박까지 입력하세요.');
-    beats.reportValidity();
-    return;
-  }
-  historyStack.push([selected, event]);
-  events[selected] = {...event, checked:true, pitch:pitch.value === '' ? null : Number(pitch.value),
-    ticks:units/6, ornament:ornament.disabled ? "" : ornament.value, lyric:lyric.disabled ? '' : lyric.value};
-  editor.close();
-  redraw();
-};
-$('#undo').onclick = () => {
-  const [index, event] = historyStack.pop();
-  events[index] = event;
-  redraw();
-};
-flute.onchange = () => update(shift);
-document.querySelectorAll('[data-step]').forEach(el =>
-  el.onclick = () => update(shift + Number(el.dataset.step)));
-$('#reset').onclick = () => update(0);
-const hangul = $('#hwpx');
-hangul.hidden = true;
-hangul.onclick = async () => {
-  hangul.disabled = true;
-  const title = $('h1').textContent;
-  try {
-    const response = await fetch(location.origin+'/hwpx', {
-      method:'POST', headers:{'X-Score':'1'},
-      body:JSON.stringify({title, instrument:flute.value, shift, events, meter:state.meter, pickup:state.pickup})
-    });
-    if (!response.ok) throw Error(await response.text());
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(await response.blob());
-    link.download = title+'_정간보.hwpx';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-  } catch (error) {
-    $('#hint').textContent = '한글 저장 실패 · '+error.message;
-  } finally {
-    hangul.disabled = false;
-  }
-};
-$('#print').onclick = () => window.print();
-$('#save').onclick = () => {
-  stopPractice();
-  state.instrument = flute.value;
-  state.shift = shift;
-  const copy = document.documentElement.cloneNode(true);
-  copy.querySelector('#state').textContent = JSON.stringify(state).replace(/</g, '\\u003c');
-  copy.querySelector('#original img').removeAttribute('src');
-  copy.querySelector('#pitch').replaceChildren();
-  copy.querySelector('#port').replaceChildren(new Option('기본 소리',''));
-  copy.querySelector('#port').hidden = true;
-  copy.querySelector('#connectMidi').disabled = false;
-  copy.querySelector('#play').disabled = false;
-  copy.querySelector('body').classList.remove('ready');
-  const file = new Blob(['<!doctype html>\n',copy.outerHTML],{type:'text/html;charset=utf-8'});
-  const link = document.createElement('a');
-  link.download = $('h1').textContent + '_편집본.html';
-  link.href = URL.createObjectURL(file);
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-};
-redraw();
-document.body.classList.add('ready');
-})();
+form.onsubmit=e=>{e.preventDefault(); start(false)};
+demo.onclick=()=>start(true);
 </script>
 </html>
