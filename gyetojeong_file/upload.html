@@ -258,10 +258,20 @@ async function openScore(score,options){
     statusLine.textContent=worker?'정간보를 만드는 중입니다…':'변환 도구를 준비하고 있어요. 처음에는 시간이 조금 걸려요…';
     if(['.jpg','.jpeg','.png','.webp'].includes(ext)) statusLine.textContent='이미지에서 오선과 음표를 찾고 있어요…';
     if(ext==='.pdf') statusLine.textContent='PDF 도구를 준비하고 오선과 음표를 읽고 있어요…';
-    const bytes=await processScore(await score.arrayBuffer(),options);
+    const buffer=await score.arrayBuffer();
+    let correctionKey;
+    if (/^\.(pdf|png|webp|jpe?g)$/.test(ext) && window.crypto?.subtle) {
+      const digest=await crypto.subtle.digest('SHA-256',buffer);
+      const id=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+      correctionKey='gyetojeong:fixes:1:'+id+JSON.stringify([
+        options.imageMeter,options.imageStaff,options.imageKey,options.pdfDraft
+      ]);
+    }
+    const bytes=await processScore(buffer,options);
     history.pushState({},'', '#score');
     const frame=document.createElement('iframe');
     frame.title='정간보 편집기';
+    if(correctionKey) frame.dataset.correctionKey=correctionKey;
     frame.srcdoc=new TextDecoder().decode(bytes);
     document.body.append(frame);
     document.body.style.overflow='hidden';

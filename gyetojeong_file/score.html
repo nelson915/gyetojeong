@@ -107,6 +107,21 @@ dialog p {color:#476560; font-size:13px}
 .beat[data-lines="12"] span,.beat[data-lines="12"] i {font-size:3pt}
 .beat[data-lines="6"] span,.beat[data-lines="6"] i {font-size:5pt}
 .beat[data-lines="6"] span[data-mark]::after {font-size:4pt}
+#suggestions {background:#f6d49b}
+#fixes button {background:#e8f1ee}
+#fixes #useFix {background:#163b35;color:white}
+#fixes .actions {flex-wrap:wrap;margin-top:12px}
+#fixes button {padding:9px 12px}
+#fixes p {line-height:1.6}
+#fixes h3 {font-size:15px;margin:18px 0 8px}
+#fixStaff {position:relative;border:1px solid #ccd7d3;border-radius:8px;overflow:hidden}
+#fixStaff img {display:block;width:100%}
+#fixStaff div {position:absolute;inset:0 auto 0 0;background:#ffc55b44;border-inline:2px solid #cc761d}
+#fixDiff {display:grid;gap:6px;grid-template-columns:auto 1fr;align-items:center}
+#fixDiff div {overflow-wrap:anywhere;font:15px/1.8 Yul,sans-serif;padding:5px 9px;background:#edf5ef;border-radius:6px}
+#fixDiff span,#fixDiff mark {display:inline-block}
+#fixDiff mark {background:#ffe2ad;color:#593512}
+#fixMemory {border-top:1px solid #ccd7d3;margin-top:20px}
 #reviewNext {background:#fce2de;color:#822c22}
 #reason {background:#fff0eb;border-left:3px solid #bc4c33;padding:10px}
 #listen {background:#e8f1ee;margin-left:12px}
@@ -147,7 +162,7 @@ dialog p {color:#476560; font-size:13px}
 <button data-step="-12">−12</button><button data-step="-1">−1</button>
 <output></output><button data-step="1">+1</button><button data-step="12">+12</button>
 <button id="reset">원키</button><button id="undo" disabled>되돌리기</button>
-<button id="reviewNext" hidden></button><button id="save">편집본 저장</button><button id="hwpx" hidden>한글 저장</button><button id="print">PDF 저장 · 인쇄</button>
+<button id="reviewNext" hidden></button><button id="suggestions" hidden>수정 제안</button><button id="save">편집본 저장</button><button id="hwpx" hidden>한글 저장</button><button id="print">PDF 저장 · 인쇄</button>
 <div id="practice" role="group" aria-label="구간 연습">
 <button id="play">재생</button><button id="stop">정지</button>
 <label>빠르기 <input id="tempo" type="number" min="30" max="240" required value="90"> BPM</label>
@@ -196,6 +211,23 @@ dialog p {color:#476560; font-size:13px}
 <p id="editHelp">길이는 0.25, 1/3, 1/6처럼 입력하세요. 길이를 바꾸면 뒤의 음이 함께 이동합니다. 반복된 음은 선택한 위치만 바뀝니다.</p>
 <div class="actions"><button type="button" id="cancel">취소</button><button type="submit" id="apply">적용</button><button type="submit" id="continue" hidden>적용 후 다음 음</button></div>
 </form>
+</dialog>
+<dialog id="fixes" aria-labelledby="fixHeading">
+<h2 id="fixHeading">수정 제안</h2>
+<p id="fixStatus" role="status"></p>
+<div id="fixCard">
+<h3 id="fixTitle"></h3>
+<div id="fixStaff"><img alt="수정할 원본 오선"><div></div></div>
+<p id="fixWhy"></p>
+<div id="fixDiff"><b>현재</b><div id="fixBefore"></div><b>제안</b><div id="fixAfter"></div></div>
+<div class="actions"><button id="prevFix">이전</button><button id="nextFix">다음</button><button id="useFix">이 마디에 적용</button></div>
+</div>
+<div id="fixMemory">
+<h3>이 브라우저에 기억하기</h3>
+<p>같은 파일을 같은 방식으로 다시 읽을 때 수정한 음높이와 길이를 제안해요. 원본 이미지와 가사는 저장하지 않아요.</p>
+<button id="rememberFix">수정 기억하기</button> <button id="forgetFix">이 파일 기억 삭제</button>
+</div>
+<div class="actions"><button id="closeFix">닫기</button></div>
 </dialog>
 <script type="application/json" id="state">@STATE@</script>
 <script>
@@ -350,6 +382,7 @@ function redraw() {
   $('#reviewNext').textContent = (gaps.length ? '미인식 마디 ' : '인식 확인 ')+questions.length+'개 ›';
   $('#undo').disabled = !historyStack.length;
   update(shift);
+  refreshFixes();
 }
 
 const original = $('#original img'), marker = $('#original div');
@@ -574,7 +607,13 @@ $('#edit').onsubmit = e => {
   } else editor.close();
 };
 $('#undo').onclick = () => {
-  const [index, event, remaining, oldPoint] = historyStack.pop();
+  const action = historyStack.pop();
+  if (action.restore) {
+    action.restore();
+    redraw();
+    return;
+  }
+  const [index, event, remaining, oldPoint] = action;
   if (oldPoint) source.points[index] = oldPoint;
   if (remaining) {
     events.splice(index+1, 1);
@@ -625,6 +664,9 @@ $('#save').onclick = () => {
   const copy = document.documentElement.cloneNode(true);
   copy.querySelector('#state').textContent = JSON.stringify(state).replace(/</g, '\\u003c');
   copy.querySelector('#original img').removeAttribute('src');
+  copy.querySelector('#fixStaff img').removeAttribute('src');
+  copy.querySelector('#fixCard').hidden = true;
+  for (const node of copy.querySelectorAll('#fixTitle,#fixWhy,#fixBefore,#fixAfter,#fixStatus')) node.replaceChildren();
   copy.querySelector('#pitch').replaceChildren();
   copy.querySelector('#port').replaceChildren(new Option('기본 소리',''));
   copy.querySelector('#port').hidden = true;
@@ -638,6 +680,7 @@ $('#save').onclick = () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 };
+@CORRECTIONS@
 redraw();
 document.body.classList.add('ready');
 })();

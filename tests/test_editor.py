@@ -109,3 +109,42 @@ class EditorTests(unittest.TestCase):
             self.assertEqual(page.locator("[data-check]").count(), 2)
             self.assertEqual(errors, [])
             browser.close()
+
+    def test_repeated_phrase_corrections_need_confirmation(self):
+        with sync_playwright() as driver:
+            chrome = shutil.which("chromium") or driver.chromium.executable_path
+            if not Path(chrome).exists():
+                self.skipTest("Chromium이 필요합니다.")
+            browser = driver.chromium.launch(executable_path=chrome)
+            page = browser.new_page()
+            page.set_default_timeout(5000)
+            notes = [Event(p, 4, lyric=str(m), measure=str(m))
+                     for m in range(1, 5) for p in (65, 67, 69, 70)]
+            notes[-1] = Event(71, 4, measure="4")
+            source = dict(images={"1-1": ""}, points=[["1-1", 5*i] for i in range(16)])
+            page.set_content(render(notes, "반복", "산조", 3, source=source))
+
+            def change(index, pitch):
+                page.click(f'span[data-index="{index}"]')
+                page.select_option('#pitch', str(pitch))
+                page.click('#apply')
+
+            change(0, 66)
+            self.assertIn('2개', page.inner_text('#suggestions'))
+            page.click('#suggestions')
+            self.assertIn('2마디', page.inner_text('#fixTitle'))
+            page.click('#nextFix')
+            self.assertIn('3마디', page.inner_text('#fixTitle'))
+            third = page.locator('span[data-index="8"]')
+            self.assertEqual(third.get_attribute('data-note'), '65')
+            page.click('#useFix')
+            page.click('#closeFix')
+            self.assertEqual(third.get_attribute('data-note'), '66')
+            self.assertEqual(page.locator('i[data-index="8"]').inner_text(), '3')
+            page.click('#undo')
+            self.assertEqual(third.get_attribute('data-note'), '65')
+            change(4, 68)
+            self.assertTrue(page.is_hidden('#suggestions'))
+            page.click('#undo')
+            self.assertIn('2개', page.inner_text('#suggestions'))
+            browser.close()
