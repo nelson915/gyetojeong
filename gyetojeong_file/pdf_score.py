@@ -158,7 +158,7 @@ def read_pdf(digital, raster, auto):
             # Do not discard a known meter, key change or printed order.
             meters = {b.get('meter', s['meter']) for s in systems for b in s['measures']}
             keys = {s['key'] for s in systems}
-            if (len(meters) != 1 or not meters <= {'2/4', '3/4', '4/4'} or len(keys) != 1
+            if (len(meters) != 1 or not meters <= METERS.keys() or len(keys) != 1
                     or any(b.get('review') for s in systems for b in s['measures'])):
                 raise
             options.update(imageMeter=meters.pop(), imageKey=keys.pop())

@@ -4,7 +4,8 @@ from collections import Counter
 from dataclasses import asdict
 
 from gyetojeong_file.pdf_notes import RecognitionError, Staff, assign_pitches, note_heads
-from gyetojeong_file.pdf_rhythm import check_measure
+from gyetojeong_file.gyetojeong import METERS
+from gyetojeong_file.pdf_rhythm import capacity, check_measure
 
 INK = bytes(int(i < 170) for i in range(256))
 RUN = re.compile(b'\x01+')
@@ -221,6 +222,88 @@ def read_marks(rows, staff, stem_rows=None, repaired=False):
     return bars, sorted(notes)
 
 
+def read_symbols(rows, staff, marks):
+    """Project ink between staff lines to isolate rests and accidentals."""
+    g, top = staff.gap, staff.top
+    left, right = round(staff.left+3.3*g), round(staff.right)
+    band = [y for y in range(max(0, round(top-3*g)), min(len(rows), round(top+7*g)))
+            if min(abs(y-top-i*g) for i in range(5)) > .13*g]
+    projection = 0
+    for y in band:
+        projection |= int.from_bytes(rows[y][left:right], 'little')
+    rests, signs = [], []
+    # Removing a staff line can split the thin neck of a flat.
+    spans = []
+    for run in RUN.finditer(projection.to_bytes(right-left, 'little')):
+        if (spans and spans[-1][1]-spans[-1][0] < .48*g
+                and run.start()-spans[-1][1] < .29*g and run.end()-spans[-1][0] < 1.1*g):
+            spans[-1][1] = run.end()
+        else:
+            spans.append([run.start(), run.end()])
+    for start, stop in spans:
+        a, b = left+start, left+stop
+        w = (b-a)/g
+        if not .47 <= w <= 1.65:
+            continue
+        ink = [y for y in band if 1 in rows[y][a:b]]
+        lo, hi = ink[0], ink[-1]
+        h = (hi-lo+1)/g
+        x, y = (a+b)/2, (lo+hi)/2
+        center = (y-top)/g
+        visible = [rows[j][a:b] for j in band if lo <= j <= hi]
+        density = sum(r.count(1) for r in visible)/len(visible)/(b-a)
+        if .26 <= h <= .62 and .9 <= w <= 1.6 and density > .82:
+            # Whole rests hang from line two, half rests sit on line three.
+            if abs(center-1.33) < .14:
+                rests.append((x, y, None))
+            elif abs(center-1.67) < .14:
+                rests.append((x, y, 2))
+            continue
+        if not 1.35 <= h <= 3.35 or not .17 <= density <= .72:
+            continue
+        columns = [sum(col)/len(visible) for col in zip(*visible)]
+        mid = len(columns)//2
+        l, r = max(columns[:mid]), max(columns[mid:])
+        # A flat has one tall stroke and a bulb below the midpoint.
+        # Naturals have staggered strokes, sharps have two full strokes.
+        sign = None
+        if 1.95 <= h <= 2.8 and w <= 1.08 and l > .88 and r < .61:
+            sign = 'b'
+        elif 2.25 <= h and min(l, r) > .84 and .81 <= w <= 1.25:
+            sign = '#'
+        elif 2.2 <= h and .6 < min(l, r) and max(l, r) < .92 and w <= .8:
+            sign = 'n'
+        if sign:
+            target = y + (.54*g if sign == 'b' else 0)
+            if any(0 < nx-x < 2*g and abs(ny-target) < .25*g for nx, ny, _ in marks):
+                signs.append((x, target, sign))
+            continue
+        if any(a-.2*g < nx+.6*g < b+.2*g for nx, _, _ in marks):
+            continue
+        if max(l, r) > .94:
+            continue
+        # A quarter rest zigzags across the middle line. Shorter rests
+        # start with a heavy hook and finish with a thin diagonal tail.
+        q = max(1, len(visible)//4)
+        hook = sum(row.count(1) for row in visible[:q])
+        tail = sum(row.count(1) for row in visible[-q:])
+        if 2.55 <= h and .74 <= w <= 1.32 and abs(center-2) < .28 and density > .27:
+            rests.append((x, y, 1))
+        elif hook > 1.45*tail and w >= .78:
+            if h <= 2.05 and abs(center-2.1) < .28:
+                rests.append((x, y, .5))
+            elif 2.35 <= h <= 3.1 and abs(center-2.6) < .28 and w >= 1.05:
+                rests.append((x, y, .25))
+    return rests, signs
+
+
+def exclude_sign_stems(marks, signs, gap):
+    # Long strokes of a sharp can look like two stems with hollow heads.
+    return [(x, y, length) for x, y, length in marks
+            if not any(abs(x+.6*gap-sx) < 1.05*gap and abs(y-sy) < 1.7*gap
+                       for sx, sy, _ in signs)]
+
+
 def tie_arc(rows, staff, left, right, y):
     """Look for a thin arc between two equal pitches, ignoring staff lines."""
     g = staff.gap
@@ -256,7 +339,7 @@ def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
     partial = None
     try:
         partial = _read_page(pixels, *args)
-        if not any(s['rests'] for s in partial):
+        if not any(r.get('missing') for s in partial for r in s['rests']):
             return partial
     except RecognitionError as original:
         # Release the failed pass and its page-sized buffers before retrying.
@@ -275,7 +358,7 @@ def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
             return [len(s['measures']) for s in score]
 
         def missing(score):
-            return sum(len(s['rests']) for s in score)
+            return sum(1 for s in score for r in s['rests'] if r.get('missing'))
 
         if (layout(partial) != layout(systems) or partial[0]['meter'] != systems[0]['meter']
                 or missing(systems) >= missing(partial)):
@@ -294,7 +377,7 @@ def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
 
 
 def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=False):
-    if meter not in ('auto', '2/4', '3/4', '4/4') or not -7 <= key <= 7:
+    if (meter != 'auto' and meter not in METERS) or not -7 <= key <= 7:
         raise ValueError('그림 판독의 박자와 조표를 확인하세요.')
     def raster(threshold):
         ink = pixels.translate(threshold)
@@ -320,10 +403,12 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
         if len(layouts) >= 40:
             raise ValueError('그림 판독은 한 쪽에 40단까지 지원합니다.')
         bounds, marks = read_marks(rows, staff, stem_rows, repaired)
-        layouts.append((staff, bounds, marks))
+        symbols, signs = read_symbols(rows, staff, marks)
+        marks = exclude_sign_stems(marks, signs, staff.gap)
+        layouts.append((staff, bounds, marks, symbols, signs))
         if meter == 'auto':
             for left, right in zip(bounds, bounds[1:]):
-                total = sum(beats for x, _, beats in marks if left <= x < right)
+                total = sum(beats for x, _, beats in marks + symbols if left <= x < right and beats is not None)
                 if total in (2, 3, 4):
                     counts[int(total)] += 1
     if meter == 'auto' and layouts:
@@ -336,7 +421,7 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
     alternatives = {}
     systems = []
     previous_staff = None
-    for number, (staff, bounds, marks) in enumerate(layouts, 1):
+    for number, (staff, bounds, marks, symbols, signs) in enumerate(layouts, 1):
         notes, measures, rests = [], [], []
         retries = {}
         for left, right in zip(bounds, bounds[1:]):
@@ -354,7 +439,7 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                         limits, found = read_marks(alternate, staff, stems, repaired)
                         aligned = len(limits) == len(bounds) and all(
                             abs(x-y) < .4*staff.gap for x, y in zip(limits, bounds))
-                        retries[threshold] = found if aligned else []
+                        retries[threshold] = exclude_sign_stems(found, signs, staff.gap) if aligned else []
                     candidates = retries[threshold]
                 events = []
                 for x, y, beats in candidates:
@@ -366,15 +451,21 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                                     bar_start=left/scale, beats=beats, tie_in=False, tie_out=False,
                                     estimated=True)
                         events.append(head)
-                total = sum(e['beats'] for e in events)
+                bar_rests = [dict(kind='rest', x=x/scale, y=y/scale, measure=first,
+                                  beats=beats or (capacity(meter) if meter != 'auto' else None), estimated=True)
+                             for x, y, beats in symbols if left <= x < right]
+                if any(r['beats'] is None for r in bar_rests):
+                    raise RecognitionError('전마디 쉼표의 길이를 정하려면 원본 박자를 지정하세요.')
+                total = sum(e['beats'] for e in events + bar_rests)
                 if threshold is None:
                     original_beats = total
                 if meter == 'auto':
                     if total not in (2, 3, 4):
                         continue
                     meter = f'{int(total)}/4'
-                check_measure(bar, events, meter)
+                check_measure(bar, sorted(events + bar_rests, key=lambda e: e['x']), meter)
                 if bar['rhythm'] == 'ok':
+                    rests.extend(bar_rests)
                     if threshold is not None:
                         bar['retried'] = True
                     break
@@ -388,7 +479,7 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                 # notes or shift all later onsets to force the bar to fit.
                 events = []
                 gap = dict(kind='rest', measure=first, x=(left+right)/2/scale,
-                           y=(staff.top+2*staff.gap)/scale, beats=int(meter[0]),
+                           y=(staff.top+2*staff.gap)/scale, beats=capacity(meter),
                            draft_review=message, missing=True)
                 rests.append(gap)
                 bar['unread'] = original_beats
@@ -396,13 +487,16 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
             notes.extend(events)
             measures.append(bar)
             first += 1
-        assign_pitches(notes, [], key, [], staff.gap/scale)
-        for a, b in zip(notes, notes[1:]):
+        assign_pitches(notes, [(x/scale, y/scale, c) for x, y, c in signs], key, [], staff.gap/scale)
+        timeline = sorted(notes + rests, key=lambda e: e['x'])
+        for a, b in zip(timeline, timeline[1:]):
+            if a['kind'] == 'rest' or b['kind'] == 'rest':
+                continue
             if b["measure"]-a["measure"] <= 1 and a["midi"] == b["midi"] and tie_arc(rows, staff, a["x"]*scale+.6*staff.gap,
                                                    b["x"]*scale+.6*staff.gap, a["y"]*scale):
                 a["tie_out"] = b["tie_in"] = True
         # A tie split at a system break has an arc at both margins.
-        if previous_staff and systems[-1]['notes'] and notes:
+        if previous_staff and previous_end['kind'] == timeline[0]['kind'] == 'note':
             a, b = systems[-1]['notes'][-1], notes[0]
             end = previous_staff.right
             start = b['x']*scale + .6*staff.gap
@@ -412,6 +506,7 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                     and tie_arc(rows, previous_staff, end-2.5*previous_staff.gap, end, a['y']*scale)
                     and tie_arc(rows, staff, start-2.5*staff.gap, start, b['y']*scale)):
                 a['tie_out'] = b['tie_in'] = True
+        previous_end = timeline[-1]
         previous_staff = staff
         original = Staff(staff.left/scale, staff.right/scale, staff.top/scale, staff.gap/scale)
         systems.append(dict(page=page, system=number, staff=asdict(original), key=key,
@@ -419,7 +514,8 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
     if not systems:
         raise RecognitionError(f'{page}쪽에서 수평 오선을 찾지 못했습니다. 기울기와 해상도를 확인하세요.')
     if not any(s['notes'] for s in systems):
-        raise RecognitionError(systems[0]['rests'][0]['draft_review'])
+        raise RecognitionError(next((r['draft_review'] for s in systems for r in s['rests']
+                                     if r.get('missing')), '이 쪽에서 선율 음표를 찾지 못했어요.'))
     return systems
 
 

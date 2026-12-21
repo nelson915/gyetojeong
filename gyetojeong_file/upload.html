@@ -120,6 +120,9 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
 <option value="4/4">그림 판독 · 4/4박자</option>
 <option value="3/4">그림 판독 · 3/4박자</option>
 <option value="2/4">그림 판독 · 2/4박자</option>
+<option value="6/8">그림 판독 · 6/8박자</option>
+<option value="9/8">그림 판독 · 9/8박자</option>
+<option value="12/8">그림 판독 · 12/8박자</option>
 </select></label>
 <p id="draftDetails" hidden style="font-size:14px">실험 기능 · 디지털 PDF의 위 오선에서 한 선율을 고릅니다. 꾸밈음을 생략하거나 리듬을 추정할 수 있어요. 박자가 바뀌면 첫 박자 기준으로 표시하고 재생합니다. 변환 후 ‘인식 확인’에서 원본과 대조하세요.</p>
 <div id="pixelDetails" hidden>
@@ -129,7 +132,7 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
 <option value="upper">피아노 · 두 줄마다 위 오선</option>
 </select></label>
 <label>원본 조표<select name="imageKey"><option value="0">조표 없음</option></select></label>
-<p style="font-size:14px">실험 기능 · 높은음자리표 선율을 읽어요. 판독에 실패하면 기울기·명암·점 잡음을 자동 보정해요. 이미지 1장 또는 그림 PDF 10쪽까지. 온음표부터 8분음표까지, 두 줄로 연결된 16분음표와 일부 점음표·붙임줄을 추정해요. 한 기둥에 붙은 화음은 가장 높은 음을 찾아요. 쉼표, 임시표, 여러 성부, 반복은 지원하지 않아요. 변환 후 율명을 눌러 원본과 대조하세요.</p>
+<p style="font-size:14px">실험 기능 · 높은음자리표 선율을 읽어요. 판독에 실패하면 기울기·명암·점 잡음을 자동 보정해요. 이미지 1장 또는 그림 PDF 10쪽까지. 온음표부터 8분음표까지, 두 줄로 연결된 16분음표와 일부 점음표·붙임줄을 추정해요. 한 기둥에 붙은 화음은 가장 높은 음을 찾아요. 따로 떨어진 쉼표와 임시표(♯·♭·♮)를 추정해요. 6/8·9/8·12/8은 직접 선택하세요. 여러 성부와 반복은 지원하지 않아요. 변환 후 율명을 눌러 원본과 대조하세요.</p>
 </div></div>
 <button type="button" class="demo" id="demo"><svg viewBox="0 0 24 24"><path d="M9 17V5l12-3v13M9 9l12-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/></svg>두 손 피아노 예제 열기<svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
 </section>
@@ -188,13 +191,13 @@ function update(){
   const image=standalone&&/\.(png|webp|jpe?g)$/i.test(file.files[0]?.name);
   $('#readerLabel').textContent=image?'이미지 박자':'PDF 판독 방식';
   for(const option of fields.imageMeter.options){
-    option.hidden=option.disabled=image ? option.value!=='auto'&&!option.value.endsWith('/4') : option.value==='auto';
+    option.hidden=option.disabled=image ? option.value!=='auto'&&!option.value.includes('/') : option.value==='auto';
   }
   $('#pdfInfo').hidden=!pdf;
   $('#pixelOptions').hidden=!(pdf||image)||fields.mode.value!=='solo';
   const draft=fields.imageMeter.value==='draft';
   $('#draftDetails').hidden=!draft;
-  $('#pixelDetails').hidden=!image&&!fields.imageMeter.value.endsWith('/4');
+  $('#pixelDetails').hidden=!image&&!fields.imageMeter.value.includes('/');
   fields.mode.disabled=standalone&&(pdf||image);
   $('#voice').hidden=!['1','2'].includes(fields.mode.value);
   $('#part').hidden=(standalone&&(pdf||image))||/\.xlsx$/i.test(file.files[0]?.name);

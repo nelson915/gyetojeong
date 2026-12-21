@@ -13,6 +13,7 @@ import pymupdf
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tests.test_scan_symbols import compound, scan
 from tests.test_bitmap_pdf import bitmap_score, outline_score
 from tests.test_pdf_pixels import chord_picture, piano_picture, shaded_pdf, shaded_photo, score as pixel_score
 
@@ -252,6 +253,18 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
         assert editor.locator('#original img').evaluate('(img)=>img.naturalWidth') > 0
         page.go_back()
         page.wait_for_selector('iframe', state='detached')
+    page.set_input_files('#file', dict(name='compound.png', mimeType='image/png',
+                                       buffer=scan('6/8', compound, png=True)))
+    page.select_option('[name=imageMeter]', '6/8')
+    page.click('#submit')
+    page.wait_for_function("document.querySelector('#submit').disabled === false")
+    assert not page.inner_text('#status'), page.inner_text('#status')
+    state = json.loads(editor.locator('#state').text_content())
+    assert state['meter'] == '6/8'
+    assert [e['pitch'] for e in state['events']] == [69, None, None], state['events']
+    assert abs(sum(e['ticks'] for e in state['events']) - 16) < .001
+    page.go_back()
+    page.wait_for_selector('iframe', state='detached')
     page.set_input_files('#file', dict(name='chords.png', mimeType='image/png',
                                        buffer=chord_picture('png')))
     page.click('#submit')
