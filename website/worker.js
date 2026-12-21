@@ -15,11 +15,11 @@ def process(data, settings, reader):
         return edited_score(data)
     options = json.loads(settings)
     ext = options["ext"]
-    if ext not in (".musicxml", ".xml", ".mxl", ".xlsx", ".pdf"):
-        raise ValueError("PDF, MusicXML 또는 엑셀 악보를 선택하세요.")
+    if ext not in (".musicxml", ".xml", ".mxl", ".xlsx", ".pdf", ".jpg", ".jpeg", ".png"):
+        raise ValueError("이미지, PDF, MusicXML 또는 엑셀 악보를 선택하세요.")
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / ("input" + ext)
-        if ext == ".pdf":
+        if ext in (".pdf", ".jpg", ".jpeg", ".png"):
             from gyetojeong_file.browser_pdf import convert_pdf
             return convert_pdf(reader, path, options)
         path.write_bytes(data)
@@ -31,26 +31,53 @@ def process(data, settings, reader):
 `);
   return py;
 }
+// Render one photo in the worker. The parser reuses the grayscale pixels for source excerpts.
+async function openImage(buffer) {
+  const header = new Uint8Array(buffer);
+  const jpeg = header[0]===255 && header[1]===216 && header[2]===255;
+  const png = [137,80,78,71,13,10,26,10].every((byte,i)=>header[i]===byte);
+  if (!jpeg && !png) throw Error('ValueError: JPG 또는 PNG 이미지가 맞는지 확인해 주세요.');
+  const bitmap = await createImageBitmap(new Blob([buffer]));
+  try {
+    const ratio = Math.min(3, 2400/bitmap.width, 3200/bitmap.height);
+    const width = Math.round(bitmap.width*ratio), height = Math.round(bitmap.height*ratio);
+    if (width<120 || height<80) throw Error('ValueError: 이미지가 너무 작거나 좁아요. 오선 전체가 보이는 이미지를 선택하세요.');
+    const canvas = new OffscreenCanvas(width,height);
+    const ctx = canvas.getContext('2d',{willReadFrequently:true});
+    ctx.fillStyle='white';
+    ctx.fillRect(0,0,width,height);
+    ctx.drawImage(bitmap,0,0,width,height);
+    const rgba=ctx.getImageData(0,0,width,height).data;
+    const pixels=new Uint8Array(width*height);
+    for(let i=0,j=0;i<pixels.length;i++,j+=4)
+      pixels[i]=(77*rgba[j]+150*rgba[j+1]+29*rgba[j+2])>>8;
+    return {count:()=>1, raster:()=>({pixels,width,scale:1})};
+  } finally {bitmap.close();}
+}
+
 const engine = init();
 onmessage = async ({data:{buffer, options}}) => {
   let reader, py, result;
   const pdf = options?.ext === '.pdf';
+  const image = ['.jpg','.jpeg','.png'].includes(options?.ext);
   try {
     py = await engine;
-    if (pdf) {
+    if (image) {
+      reader = await openImage(buffer);
+    } else if (pdf) {
       if (options.mode !== 'solo') throw Error('ValueError: PDF는 단선율로 열어 주세요.');
       const {openScorePDF} = await import('./pdf-reader.js');
       reader = openScorePDF(buffer);
     }
     py.globals.set('reader', reader);
-    py.globals.set('content', pdf ? undefined : new Uint8Array(buffer));
+    py.globals.set('content', reader ? undefined : new Uint8Array(buffer));
     py.globals.set('settings', options ? JSON.stringify(options) : undefined);
     result = py.runPython('process(None if reader is not None else content.to_py().tobytes(), settings, reader)');
     const bytes = result.toJs();
     postMessage({bytes},[bytes.buffer]);
   } catch (err) {
     const reason = err.message.match(/ValueError: (.+)/);
-    const fallback = pdf ? 'PDF를 읽지 못했어요. SMuFL·OpusStd·Maestro 등으로 만든 디지털 악보와 네트워크 연결을 확인해 주세요.'
+    const fallback = image ? '이미지를 읽지 못했어요. 선명한 JPG 또는 PNG로 다시 시도하세요.' : pdf ? 'PDF를 읽지 못했어요. SMuFL·OpusStd·Maestro 등으로 만든 디지털 악보와 네트워크 연결을 확인해 주세요.'
                          : '악보를 열 수 없습니다. 파일 형식과 네트워크 연결을 확인해 주세요.';
     const detail=reason?.[1];
     postMessage({error:pdf && detail?.includes('벡터 오선') ?
@@ -58,7 +85,7 @@ onmessage = async ({data:{buffer, options}}) => {
       detail || fallback});
   } finally {
     result?.destroy();
-    for (const key of ['reader','content','settings']) py?.globals.delete(key);
-    reader?.close();
+    for (const key of ['reader','content','settings']) if (py?.globals.has(key)) py.globals.delete(key);
+    reader?.close?.();
   }
 };

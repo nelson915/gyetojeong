@@ -12,7 +12,7 @@ import pymupdf
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tests.test_pdf_pixels import score as pixel_score
+from tests.test_pdf_pixels import piano_picture, score as pixel_score
 
 site = Path(sys.argv[1]).resolve()
 examples = Path(__file__).resolve().parents[1] / 'examples'
@@ -182,6 +182,28 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     assert len(state['source']['points']) == 5
     editor.locator('#home').click()
     page.wait_for_selector('iframe', state='detached')
+    page.set_viewport_size({'width': 390, 'height': 844})
+    for suffix in ('jpg', 'jpeg', 'png'):
+        mime = 'image/png' if suffix == 'png' else 'image/jpeg'
+        page.set_input_files('#file', dict(name='piano.'+suffix, mimeType=mime,
+                                           buffer=piano_picture(suffix)))
+        assert page.is_visible('#pixelDetails') and page.is_disabled('[name=mode]')
+        assert page.input_value('[name=imageMeter]') == '4/4'
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.select_option('[name=imageMeter]', '2/4')
+        page.click('#submit')
+        page.wait_for_function("document.querySelector('#submit').disabled === false")
+        assert not page.inner_text('#status'), page.inner_text('#status')
+        state = json.loads(editor.locator('#state').text_content())
+        assert [(n['pitch'], n['ticks']) for n in state['events']] == [(67, 4)]*4
+        editor.locator('span[data-index]').first.click()
+        assert editor.locator('#original img').evaluate('(img)=>img.naturalWidth') > 0
+        page.go_back()
+        page.wait_for_selector('iframe', state='detached')
+    page.set_input_files('#file', dict(name='invalid.png', mimeType='image/png', buffer=b'bad'))
+    page.click('#submit')
+    page.wait_for_function("document.querySelector('#submit').disabled === false")
+    assert 'PNG' in page.inner_text('#status')
     page.set_input_files('#file', examples / '두손.musicxml')
     assert page.is_enabled('[name=mode]')
     assert not errors, errors

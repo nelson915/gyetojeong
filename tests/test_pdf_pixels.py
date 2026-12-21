@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 
 import pymupdf
 
-from gyetojeong_file.pdf_pixels import extract_file
+from gyetojeong_file.pdf_pixels import extract_file, read_page
 from gyetojeong_file.web import preview
 
 
@@ -29,6 +29,22 @@ def score(raster=False, count=1):
                 pix = page.get_pixmap(matrix=pymupdf.Matrix(3, 3))
                 scan.new_page(width=360, height=220).insert_image(page.rect, stream=pix.tobytes())
             return scan.tobytes(deflate=True)
+
+
+def piano_picture(extension, connected=True):
+    """Raster-only piano pair. The left hand should never enter the melody."""
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=360, height=260)
+        for top in (60, 170):
+            for y in range(top, top+41, 10):
+                page.draw_line((20, y), (340, y), width=.8)
+        for x in (20, 180, 340):
+            page.draw_line((x, 60), (x, 210 if connected else 100))
+        for x in (80, 135, 220, 285):
+            page.draw_oval((x-12, 85, x, 95), fill=(0, 0, 0), width=.5)
+            page.draw_line((x, 90), (x, 55))
+        page.draw_oval((85, 185, 100, 195), width=2)
+        return page.get_pixmap(matrix=pymupdf.Matrix(3, 3)).tobytes(extension)
 
 
 class PixelReader(unittest.TestCase):
@@ -60,6 +76,33 @@ class PixelReader(unittest.TestCase):
         system, = extract_file(self.path, dict(imageMeter='2/4', imageKey='-1'))
         note, = system['notes']
         self.assertEqual((note['midi'], note['beats']), (70, 2))
+
+    def test_piano_layout(self):
+        for connected, mode in [(True, "auto"), (False, "upper")]:
+            pix = pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.Pixmap(piano_picture("png", connected)))
+            system, = read_page(pix.samples, pix.width, 1, 1, 1, "2/4", 0, mode)
+            self.assertEqual([n["midi"] for n in system["notes"]], [67]*4)
+            self.assertFalse(any(n['tie_out'] for n in system['notes']))
+            self.assertEqual(len(system["measures"]), 2)
+
+    def test_whole_and_dotted_half_with_tie(self):
+        with pymupdf.open() as doc:
+            page = doc.new_page(width=360, height=220)
+            for y in range(80, 121, 10):
+                page.draw_line((20, y), (340, y), width=.8)
+            page.draw_line((170, 80), (170, 120))
+            page.draw_oval((90, 85, 106, 95), width=2.5)
+            page.draw_oval((200, 85, 212, 95), width=2)
+            page.draw_line((200, 90), (200, 125))
+            page.draw_circle((220, 85), 1.7, fill=(0, 0, 0), width=.2)
+            page.draw_bezier((98, 83), (120, 69), (180, 69), (206, 83), width=1.6)
+            page.draw_oval((280, 95, 292, 105), fill=(0, 0, 0))
+            page.draw_line((280, 100), (280, 135))
+            doc.save(self.path)
+        system, = extract_file(self.path, dict(imageMeter='4/4'))
+        self.assertEqual([n["beats"] for n in system["notes"]], [4, 3, 1])
+        self.assertTrue(system["notes"][0]["tie_out"])
+        self.assertTrue(system["notes"][1]["tie_in"])
 
     def test_wrong_meter_and_page_limit(self):
         self.path.write_bytes(score())

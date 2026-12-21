@@ -1,6 +1,8 @@
 """Bridge the browser's PDF reader and the shared notation parser."""
 import base64
 import json
+import struct
+import zlib
 from typing import NamedTuple
 
 from gyetojeong_file.pdf_notes import extract_pages
@@ -37,8 +39,26 @@ def pages(reader):
         yield page["width"], drawings, page["words"], page["spans"]
 
 
+def image_clip(data, stride, left, top, right, bottom):
+    """Encode a grayscale staff crop, padding outside the photo to keep coordinates."""
+    def chunk(name, payload):
+        return (struct.pack(">I", len(payload)) + name + payload
+                + struct.pack(">I", zlib.crc32(name+payload)))
+
+    width, height = right-left, bottom-top
+    white = bytes([255])*width
+    rows = []
+    for y in range(top, bottom):
+        offset = y*stride+left
+        rows.append(b'\0' + (data[offset:offset+width] if 0 <= offset < len(data) else white))
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header)
+            + chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b''))
+
+
 def convert_pdf(reader, path, options):
     images, positions = {}, {}
+    photo = None
 
     def capture(system, spans, glyphs, rects, words):
         annotate_system(system, spans, glyphs, rects, words)
@@ -51,16 +71,24 @@ def convert_pdf(reader, path, options):
         left, right = staff["left"], staff["right"]
         if len(images) >= 200:
             raise ValueError("오선이 200단을 넘습니다. PDF를 나눠서 선택하세요.")
-        png = reader.clip(left, top-5*gap, right, top+9*gap)
-        images[key] = base64.b64encode(png.to_py()).decode("ascii")
+        if photo is not None:
+            start, end = round(top-5*gap), round(top+9*gap)
+            png = image_clip(*photo, round(left), start, round(right), end)
+        else:
+            png = reader.clip(left, top-5*gap, right, top+9*gap).to_py()
+        images[key] = base64.b64encode(png).decode("ascii")
         positions[key] = (left, right-left, gap)
 
     if options.get("imageMeter"):
         from gyetojeong_file.pdf_pixels import extract_images
 
         def render(index):
+            nonlocal photo
             raster = reader.raster(index)
-            return bytes(raster.pixels.to_py()), raster.width, raster.scale
+            data = bytes(raster.pixels.to_py())
+            if options.get("ext") in (".jpg", ".jpeg", ".png"):
+                photo = data, raster.width
+            return data, raster.width, raster.scale
 
         systems = extract_images(reader.count(), render, options, capture_image)
     else:

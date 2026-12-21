@@ -1,4 +1,4 @@
-"""Read straight, single-staff melodies from grayscale PDF renderings."""
+"""Read level staff lines and melody notes from grayscale scores."""
 import re
 from dataclasses import asdict
 
@@ -15,7 +15,9 @@ def staves(rows):
     for y, row in enumerate(rows):
         if row.count(1) < len(row)*.45:
             continue
-        run = max(RUN.finditer(row), key=lambda m: len(m[0]))
+        # Bridge small breaks from JPEG compression.
+        line = re.sub(b'(?<=\x01)\x00{1,5}(?=\x01)', b'\x01', row)
+        run = max(RUN.finditer(line), key=lambda m: len(m[0]))
         if len(run[0]) < len(row)*.4:
             continue
         if lines and y == lines[-1][1]+1:
@@ -35,6 +37,31 @@ def staves(rows):
             yield Staff(left, right, centers[0], gap)
 
 
+def melody_staves(rows, mode):
+    found = list(staves(rows))
+    if mode == 'upper':
+        if len(found) % 2:
+            raise ValueError('피아노 위·아래 오선이 모두 보이도록 하거나 자동 선택을 사용하세요.')
+        yield from found[::2]
+        return
+    i = 0
+    while i < len(found):
+        staff = found[i]
+        yield staff
+        i += 1
+        if mode != 'auto' or i == len(found):
+            continue
+        # Piano staves share a left connector through the intervening space.
+        lower = found[i]
+        g = staff.gap
+        if abs(lower.left-staff.left) > g or abs(lower.gap-g) > .15*g:
+            continue
+        between = rows[round(staff.top+4.2*g):round(lower.top-.2*g)]
+        if between and any(sum(row[x] for row in between) >= .9*len(between)
+                           for x in range(max(0, staff.left-round(g)), staff.left+round(g))):
+            i += 1
+
+
 def verticals(rows, staff):
     g, top = staff.gap, staff.top
     y0 = max(0, round(top-6*g))
@@ -49,6 +76,8 @@ def verticals(rows, staff):
             a, b = y0+run.start(), y0+run.end()-1
             if groups and x == groups[-1][1]+1 and abs(a-groups[-1][2]) < g:
                 groups[-1][1] = x
+                groups[-1][2] = min(groups[-1][2], a)
+                groups[-1][3] = max(groups[-1][3], b)
             else:
                 groups.append([x, x, a, b])
     for left, right, a, b in groups:
@@ -72,27 +101,49 @@ def read_marks(rows, staff):
             size += len(band)
         return total/max(1, size)
 
+    def whole_note(left, right):
+        # Search only an otherwise empty measure. A whole note is a wide
+        # oval with white space in its centre, including across a staff line.
+        start = round(max(left+.3*g, staff.left+4*g))
+        stop = round(right-.3*g)
+        for step in range(-4, 13):
+            y = top+step*g/2
+            if y < g or y+g >= len(rows):
+                continue
+            for x in range(start, stop, max(1, round(g/6))):
+                if (density(x, y, .5, .5) < .42
+                        and all(max(density(x+d*r*g, y, .22, .55) for r in (.57, .72)) > .53 for d in (-1, 1))
+                        and all(density(x, y+d*.86*g, 1.6, .28) < .28 for d in (-1, 1))
+                        and all(density(x+d*g, y, .24, .7) < .2 for d in (-1, 1))):
+                    return x-.8*g, y, 4
+        return None
+
     for x, a, b in verticals(rows, staff):
-        if x < staff.left+3*g:
+        if x < staff.left+3*g or (x < staff.left+5.25*g and abs(a-top) < .2*g and abs(b-top-4*g) < .2*g):
             continue
-        if (abs(a-top) < .2*g and abs(b-top-4*g) < .2*g
-                and max(density(x-.58*g, b, .9, .9), density(x+.58*g, a, .9, .9)) < .3):
+        if (top-.65*g < a < top+.2*g and b >= top+3.8*g
+                and (b > top+7*g or (b < top+4.2*g and
+                     max(density(x-.55*g, top+3.8*g, .7, .32),
+                         density(x+.55*g, top+.2*g, .7, .32),
+                         density(x+.55*g, a, .7, .5) if a < top-.2*g else 0) < .58))):
             if bars[-1]+g < x < staff.right-g:
                 bars.append(x)
             continue
-        if not 2.55*g <= b-a <= 6.5*g:
+        if not 2.7*g <= b-a <= 6.5*g:
             continue
         # A rising stem ends on the right of a head, a falling one on the left.
         choices = []
         for side, end, tip in ((-1, b, a), (1, a, b)):
             center = x+side*.58*g
-            for offset in (-.25, 0, .25):
+            for offset in (-.35, 0, .35):
                 y = top+round(((end-top)/g+offset)*2)*g/2
                 fill = density(center, y, .94, .86)
                 if fill < .32:
                     continue
                 outside = density(center+side*.94*g, y, .36, .7)
-                score = fill-outside
+                # A hollow head can have more ink at the rim than in the middle.
+                balance = min(density(center, y+d*.36*g, .65, .26) for d in (-1, 1))
+                score = fill-outside+.3*balance
                 choices.append((score, center, y, tip, side))
         if not choices:
             continue
@@ -104,18 +155,64 @@ def read_marks(rows, staff):
         # A connecting beam continues to one side beyond the stem.
         beam = any(density(x+d*.55*g, tip-side*.22*g, .72, .36) > .58
                    for d in (-1, 1))
-        beats = 2 if hollow else .5 if beam else 1
+        flag = any(density(x+.58*g, tip-side*d*g, .36, .55) > .43 for d in (.85, 1.25, 1.65))
+        beats = 2 if hollow else .5 if beam or flag else 1
+        dot_y = cy-.5*g if abs((cy-top)/g-round((cy-top)/g)) < .1 else cy
+        def isolated_dot(dx):
+            return (density(dx, dot_y, .24, .24) > .55
+                    and density(dx, dot_y, .8, .78) < .38
+                    and all(density(dx, dot_y+d*g, .42, .18) < .25
+                            and density(dx+d*g, dot_y, .18, .42) < .25 for d in (-.36, .36)))
+
+        if any(isolated_dot(cx+d*g) for d in (.95, 1.1, 1.25, 1.4, 1.55, 1.7, 1.85)):
+            beats *= 1.5
         notes.append((cx-.6*g, cy, beats))
-    return bars+[staff.right], sorted(notes)
+    bars.append(staff.right)
+    for left, right in zip(bars, bars[1:]):
+        if not any(left <= n[0] < right for n in notes):
+            whole = whole_note(left, right)
+            if whole:
+                notes.append(whole)
+    return bars, sorted(notes)
 
 
-def read_page(pixels, width, scale, page, first, meter, key):
+def tie_arc(rows, staff, left, right, y):
+    """Look for a thin arc between two equal pitches, ignoring staff lines."""
+    g = staff.gap
+    if not 1.8*g < right-left < 12*g:
+        return False
+    for direction in (-1, 1):
+        samples = []
+        for i in range(-4, 5):
+            x = round((left+right)/2 + i*(right-left)*.09)
+            offsets = []
+            for k in range(round(.65*g), round(2.2*g)):
+                j = round(y)+direction*k
+                row = (j-staff.top)/g
+                if 0 <= round(row) <= 4 and abs(row-round(row)) < .12:
+                    continue
+                if 0 <= j < len(rows) and rows[j][x]:
+                    offsets.append(k/g)
+            # A barline or stem may cross the tie at one sample.
+            if offsets and offsets[-1]-offsets[0] < .4:
+                samples.append((i, (offsets[0]+offsets[-1])/2))
+        if len(samples) < 6:
+            continue
+        for rise in (.15, .3, .45, .6):
+            heights = [h+rise*(i/4)**2 for i, h in samples]
+            center = sorted(heights)[len(heights)//2]
+            if center > .8 and sum(abs(h-center) < .15 for h in heights) >= 6:
+                return True
+    return False
+
+
+def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
     if meter not in ('2/4', '3/4', '4/4') or not -7 <= key <= 7:
         raise ValueError('그림 판독의 박자와 조표를 확인하세요.')
     ink = pixels.translate(INK)
     rows = [ink[i:i+width] for i in range(0, len(ink), width)]
     systems = []
-    for number, staff in enumerate(staves(rows), 1):
+    for number, staff in enumerate(melody_staves(rows, mode), 1):
         if number > 40:
             raise ValueError('그림 판독은 한 쪽에 40단까지 지원합니다.')
         bounds, marks = read_marks(rows, staff)
@@ -140,6 +237,10 @@ def read_page(pixels, width, scale, page, first, meter, key):
             measures.append(bar)
             first += 1
         assign_pitches(notes, [], key, [], staff.gap/scale)
+        for a, b in zip(notes, notes[1:]):
+            if a["midi"] == b["midi"] and tie_arc(rows, staff, a["x"]*scale+.6*staff.gap,
+                                                   b["x"]*scale+.6*staff.gap, a["y"]*scale):
+                a["tie_out"] = b["tie_in"] = True
         original = Staff(staff.left/scale, staff.right/scale, staff.top/scale, staff.gap/scale)
         systems.append(dict(page=page, system=number, staff=asdict(original), key=key,
                             meter=meter, measures=measures, notes=notes, rests=[]))
@@ -155,7 +256,7 @@ def extract_images(count, render, options, capture=None):
     first = 1
     for index in range(count):
         for system in read_page(*render(index), index+1, first, options['imageMeter'],
-                                int(options.get('imageKey', 0))):
+                                int(options.get('imageKey', 0)), options.get('imageStaff', 'auto')):
             first += len(system['measures'])
             systems.append(system)
             if capture:
