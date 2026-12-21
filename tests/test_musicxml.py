@@ -6,7 +6,7 @@ from zipfile import ZipFile
 from gyetojeong_file.musicxml import document, generate, parse_part, xml
 from gyetojeong_file.gyetojeong import read_score
 
-EXAMPLE = Path(__file__).parent / "examples" / "봄길.musicxml"
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "봄길.musicxml"
 
 
 class MusicXMLTests(unittest.TestCase):

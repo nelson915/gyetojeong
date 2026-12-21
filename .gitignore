@@ -1,2 +1,11 @@
 __pycache__/
 *.py[cod]
+.venv/
+.pytest_cache/
+.DS_Store
+~$*
+
+# 예제 실행 결과
+/examples/*_정간보.*
+/examples/*_hanja.xlsx
+/examples/*.xml.xlsx

@@ -7,7 +7,7 @@ from xml.etree import ElementTree as ET
 from gyetojeong_file.gyetojeong import Event, groups, read_score, timeline
 from gyetojeong_file.musicxml import generate, parse_part, xml
 
-WAVE = Path(__file__).parent / "examples" / "물결.musicxml"
+WAVE = Path(__file__).resolve().parents[1] / "examples" / "물결.musicxml"
 
 
 class MeterTests(unittest.TestCase):

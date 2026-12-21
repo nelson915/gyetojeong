@@ -3,7 +3,7 @@ from pathlib import Path
 
 from gyetojeong_file.musicxml import document, parse_part
 
-PIANO = Path(__file__).parent / "examples" / "두손.musicxml"
+PIANO = Path(__file__).resolve().parents[1] / "examples" / "두손.musicxml"
 
 
 class PianoTests(unittest.TestCase):
