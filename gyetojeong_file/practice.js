@@ -2,6 +2,7 @@
 const tempo = $('#tempo'), firstBar = $('#fromBar'), lastBar = $('#toBar');
 const play = $('#play'), position = $('#position');
 const barUnits = (state.meter.endsWith("/8") ? parseInt(state.meter)/3 : parseInt(state.meter)) * 24;
+const starts = state.source?.starts;
 const pickupUnits = Math.round(state.pickup * 24);
 let scoreLength, gridOffset, cells;
 let session = null, paused = 0, currentCell;
@@ -11,7 +12,7 @@ function setScoreLength(length, offset) {
   gridOffset = offset;
   cells = main.querySelectorAll('.beat');
   const min = pickupUnits ? 0 : 1;
-  const max = Math.max(min, Math.ceil((length - pickupUnits) / barUnits));
+  const max = starts ? min + starts.length - 2 : Math.max(min, Math.ceil((length - pickupUnits) / barUnits));
   const full = !lastBar.max || lastBar.value === lastBar.max;
   for (const field of [firstBar, lastBar]) {
     field.min = min;
@@ -29,8 +30,10 @@ function selection() {
     position.textContent = '마디 순서를 확인하세요';
     return;
   }
-  const start = Math.max(0, pickupUnits + (+firstBar.value - 1) * barUnits);
-  const end = Math.min(scoreLength, pickupUnits + +lastBar.value * barUnits);
+  const start = starts ? starts[+firstBar.value - +firstBar.min] :
+    Math.max(0, pickupUnits + (+firstBar.value - 1) * barUnits);
+  const end = starts ? starts[+lastBar.value - +lastBar.min + 1] :
+    Math.min(scoreLength, pickupUnits + +lastBar.value * barUnits);
   const notes = [];
   let tick = 0;
   for (const event of events) {
@@ -107,8 +110,9 @@ function highlight(unit) {
   currentCell?.classList.remove('current');
   currentCell = cell;
   cell.classList.add('current');
-  const bar = Math.floor((unit - pickupUnits) / barUnits) + 1;
-  const beat = Math.floor((gridOffset + unit) % barUnits / 24) + 1;
+  const index = starts ? starts.findIndex(t => t > unit)-1 : 0;
+  const bar = starts ? index + +firstBar.min : Math.floor((unit - pickupUnits) / barUnits) + 1;
+  const beat = Math.floor((starts ? unit-starts[index] : (gridOffset + unit) % barUnits) / 24) + 1;
   position.textContent = bar+'마디 '+beat+'박';
   const box = cell.getBoundingClientRect();
   if (box.top < $('nav').offsetHeight || box.bottom > innerHeight ||

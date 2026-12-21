@@ -1,0 +1,49 @@
+import unittest
+
+from gyetojeong_file.pdf_draft import prepare_draft, estimate
+from gyetojeong_file.pdf_notes import Staff, header, meter_at, note_heads
+from gyetojeong_file.pdf_symbols import recover_music_fonts, symbols_from_spans
+
+
+class DraftTests(unittest.TestCase):
+    def test_bass_clef_changes_and_flat_key(self):
+        staff = Staff(10, 300, 80, 10)
+        marks = [(12, 90, '?'), (45, 110, 'b'), (56, 95, 'b'), (100, 120, 'œ'),
+                 (150, 110, '&'), (180, 120, 'œ')]
+        self.assertEqual(header(staff, marks, '3/4', '?')[:2], (-2, '3/4'))
+        self.assertEqual([n['written'] for n in note_heads(staff, marks)], ['G2', 'E4'])
+        digits = [(204, 90, '2'), (203, 110, '4')]
+        self.assertEqual(meter_at(staff, digits, 200), '2/4')
+        self.assertIsNone(meter_at(staff, digits, 100))
+
+    def test_anonymous_subset_needs_music_evidence(self):
+        def span(text):
+            return dict(font='TTEABCDEF0t00', chars=[dict(c=c, origin=(0, 0)) for c in text])
+        lyrics = [span('A & B')]
+        recover_music_fonts(lyrics)
+        self.assertFalse(list(symbols_from_spans(lyrics)))
+        score = [span('&'), span('œœ˙')]
+        recover_music_fonts(score)
+        self.assertEqual([c for _, _, c in symbols_from_spans(score)], list('&œœ˙'))
+
+    def test_voice_reduction_and_time_change(self):
+        def note(x, length, up=True, measure=1):
+            return dict(kind='note', x=x, y=10 if up else 20, measure=measure,
+                        stem='up' if up else 'down', beats=length, symbol='œ')
+        bars = [dict(number=1, meter='3/4', expected=3, rhythm='mismatch', review=False),
+                dict(number=2, meter='2/4', expected=2, rhythm='unknown', review=False)]
+        system = dict(meter='3/4', measures=bars, rests=[],
+                      notes=[note(10, 1), note(16, .5, False), note(20, 1), note(30, 1),
+                             note(40, None, measure=2), note(50, 1, measure=2)])
+        prepare_draft([system])
+        self.assertEqual([e['beats'] for e in system['notes']], [1]*5)
+        self.assertIn('위 성부', system['notes'][0]['draft_review'])
+        self.assertIn('리듬 추정', system['notes'][-1]['draft_review'])
+        self.assertEqual([b['beats'] for b in bars], [3, 2])
+
+    def test_fast_passages_keep_positive_lengths(self):
+        for count in (5, 11, 64):
+            events = [dict(beats=.125) for _ in range(count)]
+            estimate(events, 3)
+            self.assertTrue(all(e['beats'] >= .125 for e in events))
+            self.assertAlmostEqual(sum(e['beats'] for e in events), max(3, count/8))

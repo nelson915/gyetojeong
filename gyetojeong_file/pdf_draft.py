@@ -1,0 +1,89 @@
+"""Opt-in, reviewable reduction of a piano upper staff to a single melody."""
+from math import isclose
+from statistics import median
+
+from gyetojeong_file.pdf_rhythm import check_measure, timeline
+
+
+def upper_voice(events, target):
+    """Prefer a complete upper voice over simultaneous accompaniment."""
+    notes = [e for e in events if e["kind"] == "note"]
+    if not notes:
+        return events
+    if notes[0]["beats"] == target and notes[0]["symbol"] == "˙":
+        return notes[:1]
+    upper = [e for e in notes if e.get("stem") == "up" or e["symbol"] == "˙"]
+    other = [e for e in notes if e not in upper]
+    if (upper and upper[0] is notes[0] and sum(e["beats"] or 0 for e in upper) == target
+            and (not other or median(e["y"] for e in upper) < median(e["y"] for e in other))):
+        return upper
+    if sum(e["beats"] or 0 for e in notes) == target and all(e["beats"] for e in notes):
+        return notes
+    return events
+
+
+def estimate(events, target):
+    """Use the remaining time for missing values, then quantize cumulative onsets."""
+    missing = [e for e in events if not e["beats"]]
+    total = sum(e["beats"] or 0 for e in events)
+    if missing:
+        remain = (target-total)/len(missing)
+        fallback = median([e["beats"] for e in events if e["beats"]] or [1])
+        for e in missing:
+            e["beats"] = remain if remain >= .125 else fallback
+    # Preserve a long unmetered run instead of crushing it into one measure.
+    total = sum(e["beats"] for e in events)
+    if len(events) > target*8:
+        target = max(round(total), (len(events)+7)//8)
+    grid = 6 if all(isclose(e["beats"]*target/total*6, round(e["beats"]*target/total*6))
+                    for e in events) else 8
+    elapsed = used = 0
+    for i, event in enumerate(events):
+        elapsed += event["beats"]
+        end = min(round(target*grid)-(len(events)-1-i),
+                  max(used+1, round(elapsed*target*grid/total)))
+        event["beats"] = (end-used)/grid
+        used = end
+
+
+def prepare_draft(systems):
+    """Preserve the time of each quarter-note meter and flag every changed event."""
+    base = systems[0]["meter"]
+    if base not in ("2/4", "3/4", "4/4"):
+        raise ValueError("피아노 초안은 2/4, 3/4, 4/4로 시작하는 악보를 지원합니다.")
+    for system in systems:
+        original = timeline(system)
+        selected = []
+        for bar in system["measures"]:
+            meter = bar["meter"]
+            if meter not in ("2/4", "3/4", "4/4", "6/4"):
+                raise ValueError("피아노 초안은 4분음표 기준 박자만 지원합니다.")
+            events = [n for n in original if n["measure"] == bar["number"]]
+            if not events:
+                raise ValueError(f"{bar['number']}마디에서 음표와 쉼표를 찾지 못했습니다.")
+            issues = []
+            if meter != base:
+                issues.append(f"원본 {meter}박자")
+            if bar["review"]:
+                issues.append("인쇄된 마디 번호 확인")
+            if bar["rhythm"] not in ("ok", "pickup"):
+                normal = [e for e in events if not e.get("grace")]
+                if normal and len(normal) != len(events):
+                    events = normal
+                    issues.append("꾸밈음 생략")
+                voice = upper_voice(events, bar["expected"])
+                if len(voice) < len(events):
+                    issues.append("위 성부 선택")
+                events = voice
+                if any(not e["beats"] for e in events) or not isclose(
+                        sum(e["beats"] for e in events), bar["expected"]):
+                    estimate(events, bar["expected"])
+                    issues.append("리듬 추정")
+                check_measure(bar, events, meter)
+            if issues:
+                for event in events:
+                    event["draft_review"] = " · ".join(issues)+" — 원본과 대조하세요."
+            selected.extend(events)
+        system["notes"] = [e for e in selected if e["kind"] == "note"]
+        system["rests"] = [e for e in selected if e["kind"] == "rest"]
+        system["meter"] = base

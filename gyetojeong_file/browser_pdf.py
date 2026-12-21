@@ -66,5 +66,6 @@ def convert_pdf(reader, path, options):
     else:
         systems = extract_pages(pages(reader), capture)
     book = assemble(path, systems, lambda points: source_points(images, positions, points),
-                    options["instrument"], int(options["shift"]), options["title"])
+                    options["instrument"], int(options["shift"]), options["title"],
+                    draft=options.get("pdfDraft") == "1")
     return book.with_name(book.stem + "_정간보.html").read_bytes()

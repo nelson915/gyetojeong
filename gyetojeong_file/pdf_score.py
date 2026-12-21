@@ -18,7 +18,7 @@ def lyric_tokens(spans, staff):
     gap = staff["gap"]
     bottom = staff["top"] + 4*gap
     for span in spans:
-        if music_span(span) or not 1.5*gap < span["origin"][1]-bottom < 5*gap:
+        if music_span(span) or span["font"].endswith("OpusTextStd") or not 1.5*gap < span["origin"][1]-bottom < 5*gap:
             continue
         chars = span["chars"]
         text = "".join(c["c"] for c in chars)
@@ -121,35 +121,53 @@ def source_points(images, positions, locations):
     return dict(images=images, points=points)
 
 
-def generate(path, instrument="정악", shift=0, title=None, pdf=True):
+def generate(path, instrument="정악", shift=0, title=None, pdf=True, draft=False):
     systems = extract(path, annotate_system)
     return assemble(path, systems, lambda locations: staff_images(path, systems, locations),
-                    instrument, shift, title, pdf)
+                    instrument, shift, title, pdf, draft)
 
 
-def assemble(path, systems, make_source, instrument, shift, title, pdf=False):
-    bars = [bar for s in systems for bar in s["measures"]]
-    meter = systems[0]["meter"]
+def validate_score(systems, meter):
     for s in systems:
-        if meter not in METERS or s["meter"] != meter:
-            raise ValueError("박자표를 확인하세요. 한 곡에 한 박자표를 지원합니다.")
+        if meter not in METERS or any(b.get("meter", s["meter"]) != meter for b in s["measures"]):
+            raise ValueError("박자표가 바뀌거나 지원 범위를 벗어납니다. PDF 판독 방식에서 피아노 초안을 선택해 보세요.")
         for bar in s["measures"]:
             location = f"{s['page']}쪽 {s['system']}단 {bar['number']}마디"
             if bar["review"]:
                 raise ValueError(f"{location}에서 인쇄된 마디 번호 {bar['printed']}와 순서가 다릅니다.")
             if bar["rhythm"] not in ("pickup", "ok"):
                 if bar["beats"] is None:
-                    raise ValueError(f"{location}에서 음표 길이를 읽지 못했습니다. 기둥과 화음을 확인하세요.")
+                    raise ValueError(f"{location}에서 음표 길이를 읽지 못했습니다. 화음이 겹치면 피아노 초안을 선택해 보세요.")
                 raise ValueError(f"{location}의 {meter}박자에서 4분음표 기준 "
-                                 f"{bar['expected']:g}박 중 {bar['beats']:g}박을 읽었습니다.")
+                                 f"{bar['expected']:g}박 중 {bar['beats']:g}박을 읽었습니다. 피아노 초안을 시도해 보세요.")
+
+
+def assemble(path, systems, make_source, instrument, shift, title, pdf=False, draft=False):
+    bars = [bar for s in systems for bar in s["measures"]]
+    if draft:
+        from gyetojeong_file.pdf_draft import prepare_draft
+        prepare_draft(systems)
+        title = (title or path.stem) + " · 초안"
+    meter = systems[0]["meter"]
+    if not draft:
+        validate_score(systems, meter)
     order = play_order(bars)
     locations = []
     book = save_workbook(path, systems, order, locations)
     pickup = bars[0]["beats"] if bars[0]["rhythm"] == "pickup" else 0
     if meter.endswith("/8"):
         pickup /= 1.5
+    source = make_source(locations)
+    if draft:
+        source["draft"] = True
+        # Keep playback ranges aligned with the printed measures in mixed meter.
+        offsets = [0]
+        lengths = {b["number"]: b["beats"] for b in bars}
+        for number in order:
+            offsets.append(offsets[-1]+round(lengths[number]*24))
+        source["starts"] = offsets
     convert(book, meter=meter, instrument=instrument, shift=shift, title=title or path.stem,
-            pdf=pdf, pickup=pickup, source=make_source(locations))
+            pdf=pdf, pickup=pickup, source=source)
     print(f"{len(bars)}개 구간 → 연주 {len(order)-int(bool(pickup))}마디, 못갖춘마디 {pickup}박")
     return book
 
@@ -160,10 +178,11 @@ def main():
     parser.add_argument("--instrument", choices=BASE, default="정악")
     parser.add_argument("--shift", type=int, choices=range(-24, 25), metavar="N", default=0)
     parser.add_argument("--title")
+    parser.add_argument("--draft", action="store_true", help="피아노 위 성부와 리듬을 추정한 검토용 초안")
     parser.add_argument("--no-pdf", action="store_true")
     args = parser.parse_args()
     try:
-        generate(args.pdf, args.instrument, args.shift, args.title, not args.no_pdf)
+        generate(args.pdf, args.instrument, args.shift, args.title, not args.no_pdf, args.draft)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
 

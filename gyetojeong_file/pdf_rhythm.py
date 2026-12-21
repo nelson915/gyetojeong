@@ -35,6 +35,7 @@ def read_length(note, stems, beams, marks, gap):
         note["review"] = True
         return None
     x, y = tip
+    note["stem"] = "up" if y < note["y"] else "down"
     flags = max((FLAGS[c] for gx, gy, c in marks if c in FLAGS
                  and abs(gx-x) < .25*gap and abs(gy-y) < 1.6*gap), default=0)
     # A third beam sits further from the stem tip. Count it only if
@@ -147,7 +148,7 @@ def read_system(system, drawings, glyphs, words=()):
         r = d["rect"]
         if r.y1 < top-6*g or r.y0 > top+10*g:
             continue
-        if d["type"] == "s" and r.width < .1*g and 1.8*g < r.height < 10*g:
+        if d["type"] == "s" and r.width < .1*g and 1.8*g < r.height < 14*g:
             stems.append(r)
         if (d["type"] == "f" and r.width > .8*g and .35*g <= r.height < 6*g
                 and all(item[0] in ("l", "re") for item in d["items"])):
@@ -163,7 +164,7 @@ def read_system(system, drawings, glyphs, words=()):
             if bar["left"] <= x < bar["right"]:
                 rests.append(dict(x=round(x, 2), y=round(y, 2), symbol=c,
                                   measure=bar["number"], kind="rest",
-                                  beats=capacity(system["meter"]) if c == "∑" else RESTS[c]))
+                                  beats=capacity(bar.get("meter", system["meter"])) if c == "∑" else RESTS[c]))
                 break
     system["rests"] = rests
     for n in system["notes"]:
@@ -181,8 +182,9 @@ def read_system(system, drawings, glyphs, words=()):
             n["dotted"] = bool(dots)
             if dots and n["beats"] is not None:
                 n["beats"] *= 1.5
-        apply_triplets(events, words, top, g, system["meter"])
-        check_measure(bar, events, system["meter"])
+        meter = bar.get("meter", system["meter"])
+        apply_triplets(events, words, top, g, meter)
+        check_measure(bar, events, meter)
 
 
 def timeline(system):
@@ -260,12 +262,16 @@ def save_workbook(path, systems, order=None, locations=None):
             length = event["beats"]/factor if event["beats"] is not None else None
             tied = (event.get("tie_in") and previous and previous.get("tie_out")
                     and event["midi"] == previous["midi"])
-            previous = event
             review = "음표 중심이 오선 기준 위치에서 벗어났습니다." if event.get("review") else None
             if event.get("estimated"):
                 review = "그림에서 추정한 음높이와 길이입니다. 원본을 확인하세요."
             if event.get("chord"):
                 review = "화음에서 가장 높은 음을 선택했습니다. 원본을 확인하세요."
+            if event.get("draft_review"):
+                review = event["draft_review"]
+            if tied and (event.get("draft_review") or previous.get("draft_review")):
+                tied = False
+            previous = event
             if tied:
                 if review:
                     score.cell(score.max_row, 9, review)

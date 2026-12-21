@@ -35,7 +35,7 @@ def preview(path, options):
             book = pdf_score.assemble(path, systems, lambda loc: pdf_score.staff_images(path, systems, loc),
                                       **settings)
         else:
-            book = pdf_score.generate(path, **settings)
+            book = pdf_score.generate(path, draft=options.get("pdfDraft") == "1", **settings)
     else:
         if suffix in (".pdf", ".jpg", ".jpeg", ".png"):
             try:

@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 
-from gyetojeong_file.pdf_symbols import symbols_from_spans
+from gyetojeong_file.pdf_symbols import recover_music_fonts, symbols_from_spans
 from gyetojeong_file.pdf_rhythm import connect, read_system, save_workbook, timeline
 
 
@@ -78,9 +78,17 @@ def nearest_staff(staves, y):
     return min(staves, key=distance)
 
 
+def staff_clefs(staff, glyphs):
+    positions = {"&": 3, "?": 1}
+    return sorted((x, c) for x, y, c in glyphs if c in positions
+                  and staff.left <= x < staff.right
+                  and abs((y-staff.top)/staff.gap-positions[c]) < .5)
+
+
 def note_heads(staff, glyphs, staves=()):
     # 높은음자리표 아래 첫 줄은 E4. 반 칸마다 한 음계씩 이동한다.
     bottom = staff.top + 4 * staff.gap
+    clefs = staff_clefs(staff, glyphs)
     for x, y, symbol in sorted(glyphs):
         if symbol not in ("œ", "˙", "w") or not staff.left <= x <= staff.right:
             continue
@@ -88,9 +96,11 @@ def note_heads(staff, glyphs, staves=()):
         if staves and nearest_staff(staves, y) != staff:
             continue
         steps = (bottom - y) * 2 / staff.gap
-        if not -6 <= steps <= 19:
+        if not -6 <= round(steps) <= 19:
             continue
-        octave, index = divmod(4 * 7 + 2 + round(steps), 7)
+        clef = next((c for pos, c in reversed(clefs) if pos <= x), "&")
+        bottom_step = 2*7+4 if clef == "?" else 4*7+2  # G2 or E4
+        octave, index = divmod(bottom_step + round(steps), 7)
         yield dict(x=round(x, 2), y=round(y, 2), symbol=symbol,
                    written="CDEFGAB"[index] + str(octave),
                    review=abs(steps - round(steps)) > .2)
@@ -102,16 +112,16 @@ SIGNS = {"b": -1, "n": 0, "#": 1}
 KEY_ROWS = {"b": [4, 1, 5, 2, 6, 3, 7], "#": [0, 3, -1, 2, 5, 1, 4]}
 
 
-def header(staff, glyphs, meter):
+def header(staff, glyphs, meter, clef="&"):
     gap = staff.gap
     marks = sorted((x, (y-staff.top)*2/gap, c) for x, y, c in glyphs
                    if staff.left <= x < staff.left + 18*gap and -2 <= (y-staff.top)*2/gap <= 9
-                   and c not in (" ", "&"))
+                   and c not in (" ", "&", "?"))
     key = 0
     end = staff.left + 3*gap
     for x, row, c in marks:
         if (c not in KEY_ROWS or abs(key) == 7 or key * SIGNS[c] < 0
-                or abs(row - KEY_ROWS[c][abs(key)]) > .25 or x-end > 2*gap):
+                or abs(row - KEY_ROWS[c][abs(key)] - (2 if clef == "?" else 0)) > .25 or x-end > 2*gap):
             break
         key += SIGNS[c]
         end = x
@@ -125,6 +135,17 @@ def header(staff, glyphs, meter):
             meter = "/".join(parts)
             end = digits[-1][0]
     return key, meter, end
+
+
+def meter_at(staff, glyphs, left):
+    digits = [(x, (y-staff.top)/staff.gap, c) for x, y, c in glyphs
+              if left <= x <= left+3*staff.gap and c.isdecimal()]
+    for x, row, num in digits:
+        if abs(row-1) < .15:
+            for u, line, den in digits:
+                if abs(x-u) < .35*staff.gap and abs(line-3) < .15 and den in ('4', '8'):
+                    return num+'/'+den
+    return None
 
 
 def split_barlines(staves, rects):
@@ -219,7 +240,7 @@ def apply_ottava(staff, notes, glyphs, rects):
         if symbol != "8va" or not 2*g < staff.top-y < 10*g:
             continue
         ends = [r.x1 for r in rects if r.height < .1*g and r.width > g
-                and x+g < r.x0 < x+5*g and abs(r.y0-y) < g]
+                and x+g < r.x0 < x+5*g and abs(r.y0-y) < 1.5*g]
         if ends:
             for note in notes:
                 if x <= note["x"] <= max(ends):
@@ -242,6 +263,7 @@ def extract_pages(pages, on_system=None):
     for page_number, (width, drawings, words, spans) in enumerate(pages, 1):
         rects = [d["rect"] for d in drawings]
         curves = [d["rect"] for d in drawings if any(i[0] == "c" for i in d["items"])]
+        recover_music_fonts(spans)
         glyphs = list(symbols_from_spans(spans))
         staves = list(detect_staves(rects, width, glyphs))
         rects += list(split_barlines(staves, rects))
@@ -249,24 +271,38 @@ def extract_pages(pages, on_system=None):
         if not melody:
             raise ValueError(f"{page_number}쪽에서 벡터 오선을 찾지 못했습니다.")
         for number, staff in enumerate(melody, 1):
-            if not any(c == "&" and abs(y - staff.top - 3*staff.gap) < staff.gap/2
-                       and staff.left <= x < staff.left + 4*staff.gap
-                       for x, y, c in glyphs):
+            clefs = staff_clefs(staff, glyphs)
+            if not clefs or clefs[0][0] >= staff.left + 4*staff.gap:
                 names = sorted({s["font"].split("+")[-1][:40] for s in spans})
                 hint = ", ".join(names[:4]) or "문자 정보 없음"
-                raise ValueError(f"{page_number}쪽 {number}단에서 높은음자리표를 읽지 못했습니다. "
+                raise ValueError(f"{page_number}쪽 {number}단에서 음자리표를 읽지 못했습니다. "
                                  f"감지 글꼴 {hint}. MusicXML 또는 설치판 스캔 인식을 이용하세요.")
-            key, meter, end = header(staff, glyphs, meter)
+            key, meter, end = header(staff, glyphs, meter, clefs[0][1])
             bounds = boundaries(staff, rects, end)
+            # A courtesy time signature at the right edge belongs to the next system.
+            if (len(bounds) > 2 and bounds[-1]-bounds[-2] < 4*staff.gap
+                    and meter_at(staff, glyphs, bounds[-2])
+                    and not any(x >= bounds[-2] and c in ("œ", "˙", "w")
+                                and abs(y-staff.top) < 7*staff.gap for x, y, c in glyphs)):
+                del bounds[-2]
             labels = printed_numbers(staff, bounds, words)
             if not systems and labels.get(1) == 1 and 0 not in labels:
                 next_bar = 0
             notes = list(note_heads(staff, glyphs, staves))
+            small = {(round(c["origin"][0], 2), round(c["origin"][1], 2))
+                     for span in spans if 0 < span.get("size", 0) < 2.7*staff.gap
+                     for c in span["chars"]}
+            for note in notes:
+                if (note["x"], note["y"]) in small:
+                    note["grace"] = True
             apply_ottava(staff, notes, glyphs, rects)
+            initial_meter = meter
             measures = []
             for i, (left, right) in enumerate(zip(bounds, bounds[1:])):
                 bar = next_bar + i
-                measures.append(dict(number=bar, left=round(left, 2), right=round(right, 2),
+                if i:
+                    meter = meter_at(staff, glyphs, left) or meter
+                measures.append(dict(number=bar, meter=meter, left=round(left, 2), right=round(right, 2),
                                      printed=labels.get(i), review=labels.get(i, bar) != bar))
                 for n in notes:
                     if left <= n["x"] < right:
@@ -275,7 +311,7 @@ def extract_pages(pages, on_system=None):
             assign_pitches(notes, signs, key, curves, staff.gap)
             next_bar += len(measures)
             systems.append(dict(page=page_number, system=number, staff=asdict(staff),
-                                key=key, meter=meter, measures=measures, notes=notes))
+                                key=key, meter=initial_meter, measures=measures, notes=notes))
             read_system(systems[-1], drawings, glyphs, words)
             previous = connect(systems[-1], previous, curves)
             if on_system:

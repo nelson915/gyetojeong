@@ -25,7 +25,11 @@ def sample_pdf(font_name="OpusStd"):
         for y in range(80, 121, 10):
             page.draw_line((20, y), (340, y), width=.5)
         marks = [(28, 110, '&'), (62, 90, '4'), (62, 110, '4')]
-        if font_name == "Maestro":
+        if font_name == "TTEABCDEF0t00":
+            for x in (100, 150, 200):
+                marks.append((x, 100, '\x9c'))
+                page.draw_line((x, 100), (x, 135))
+        elif font_name == "Maestro":
             # WinAnsi 0x9c is the filled note head (œ) in these music fonts.
             for x in (100, 130, 160):
                 marks.append((x, 100, '\x9c'))
@@ -127,6 +131,18 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     notes = json.loads(editor.locator('#state').text_content())['events']
     assert [(n['pitch'], round(n['ticks']*6)) for n in notes] == [
         (71, 8), (71, 8), (71, 8), (None, 72)]
+    editor.locator('#home').click()
+    page.wait_for_selector('iframe', state='detached')
+    page.set_input_files('#file', dict(name='piano.pdf', mimeType='application/pdf',
+                                       buffer=sample_pdf('TTEABCDEF0t00')))
+    page.select_option('[name=imageMeter]', 'draft')
+    assert page.is_visible('#draftDetails') and not page.is_visible('#pixelDetails')
+    page.click('#submit')
+    page.wait_for_function("document.querySelector('#submit').disabled === false")
+    assert not page.inner_text('#status'), page.inner_text('#status')
+    state = json.loads(editor.locator('#state').text_content())
+    assert state['source']['starts'] == [0, 96]
+    assert all('리듬 추정' in n['review'] for n in state['events'])
     editor.locator('#home').click()
     page.wait_for_selector('iframe', state='detached')
     page.set_input_files('#file', dict(name='scan.pdf', mimeType='application/pdf',

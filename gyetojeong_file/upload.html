@@ -110,14 +110,16 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
 <span class="pick">파일 선택</span>
 <input type="file" id="file" aria-label="악보 파일 선택" required accept=".musicxml,.mxl,.xml,.pdf,.jpg,.jpeg,.png,.xlsx">
 </label>
-<p id="pdfInfo" hidden style="margin-top:10px;font-size:14px">디지털 PDF의 맨 위 선율을 읽어요. Bravura·Leland 등 SMuFL 표준 글꼴과 OpusStd·Maestro 등의 높은음자리표 악보를 최대 30쪽까지 지원해요. 글꼴을 읽지 못하면 아래 그림 판독을 시도해 보세요.</p>
+<p id="pdfInfo" hidden style="margin-top:10px;font-size:14px">디지털 PDF의 맨 위 선율을 읽어요. Bravura·Leland 등 SMuFL 표준 글꼴과 OpusStd·Maestro 등의 높은음자리표 악보를 최대 30쪽까지 지원해요. 피아노에서 여러 선율이 겹치거나 박자가 바뀌면 피아노 초안을 선택하세요.</p>
 <div id="pixelOptions" hidden>
 <label>PDF 판독 방식<select name="imageMeter">
 <option value="">기본 · 디지털 악보</option>
+<option value="draft">피아노 초안 · 위 오선 선율</option>
 <option value="4/4">그림 판독 · 4/4박자</option>
 <option value="3/4">그림 판독 · 3/4박자</option>
 <option value="2/4">그림 판독 · 2/4박자</option>
 </select></label>
+<p id="draftDetails" hidden style="font-size:14px">실험 기능 · 디지털 PDF의 위 오선에서 한 선율을 고릅니다. 꾸밈음을 생략하거나 리듬을 추정할 수 있어요. 박자가 바뀌면 첫 박자 기준으로 표시하고 재생합니다. 변환 후 ‘인식 확인’에서 원본과 대조하세요.</p>
 <div id="pixelDetails" hidden>
 <label>원본 조표<select name="imageKey"><option value="0">조표 없음</option></select></label>
 <p style="font-size:14px">실험 기능 · 수평으로 선명한 높은음자리표 단선율 PDF 10쪽까지. 2분·4분·연결된 8분음표를 읽어요. 쉼표, 임시표, 점음표, 화음, 반복은 지원하지 않아요. 변환 후 율명을 눌러 원본과 대조하세요.</p>
@@ -178,7 +180,9 @@ function update(){
   const pdf=standalone&&/\.pdf$/i.test(file.files[0]?.name);
   $('#pdfInfo').hidden=!pdf;
   $('#pixelOptions').hidden=!/\.pdf$/i.test(file.files[0]?.name)||fields.mode.value!=='solo';
-  $('#pixelDetails').hidden=!fields.imageMeter.value;
+  const draft=fields.imageMeter.value==='draft';
+  $('#draftDetails').hidden=!draft;
+  $('#pixelDetails').hidden=draft||!fields.imageMeter.value;
   fields.mode.disabled=pdf;
   $('#voice').hidden=!['1','2'].includes(fields.mode.value);
   $('#part').hidden=pdf||/\.xlsx$/i.test(file.files[0]?.name);
@@ -262,8 +266,11 @@ async function start(example){
     }else{
       options.title=fields.title.value.trim();
       if(!$('#pixelOptions').hidden && fields.imageMeter.value){
-        options.imageMeter=fields.imageMeter.value;
-        options.imageKey=fields.imageKey.value;
+        if(fields.imageMeter.value==='draft') options.pdfDraft='1';
+        else {
+          options.imageMeter=fields.imageMeter.value;
+          options.imageKey=fields.imageKey.value;
+        }
       }
       for(const key of ['part','voice']) if(!fields[key].parentElement.hidden) options[key]=fields[key].value.trim();
       await openScore(file.files[0],options);

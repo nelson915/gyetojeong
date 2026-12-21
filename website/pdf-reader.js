@@ -56,8 +56,8 @@ function text(page) {
       onChar(c,origin,font,size,q) {
         if (++count>50000) throw Error('complex text');
         const name=font.getName();
-        if (span?.font !== name) {
-          span={font:name,origin,chars:[]};
+        if (span?.font !== name || span.size !== size) {
+          span={font:name,size,origin,chars:[]};
           spans.push(span);
         }
         const bbox=[q[0],q[1],q[6],q[7]];

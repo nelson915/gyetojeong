@@ -184,6 +184,15 @@ def cell(beat, label=""):
 
 def render(events, title, instrument, shift, pickup=0, source=None, meter="4/4"):
     beats, labels, column = timeline(events, pickup, meter)
+    if source and source.get("draft"):
+        labels = {}
+        units = column*24-beat_units(pickup) if pickup else 0
+        previous = None
+        for event in events:
+            if event.measure != previous:
+                labels[units//24] = event.measure
+                previous = event.measure
+            units += round(event.ticks*6)
     capacity = column * 8
     pages = []
     for start in range(0, len(beats), capacity):
