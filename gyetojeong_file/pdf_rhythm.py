@@ -69,7 +69,7 @@ def check_measure(bar, events, meter):
     bar.update(beats=total, expected=target, rhythm=status)
 
 
-def apply_triplets(events, words, top, gap, meter):
+def apply_triplets(events, words, top, gap, meter, center_offset=0):
     """Use a centered numeral and a complete bar to confirm equal-note triplets."""
     target = capacity(meter)
     if not target or any(e["beats"] is None for e in events):
@@ -81,7 +81,7 @@ def apply_triplets(events, words, top, gap, meter):
     for x0, y0, x1, y1, label, *_ in words:
         if label != "3" or not top-6*gap < (y0+y1)/2 < top+10*gap:
             continue
-        center = (x0+x1)/2
+        center = (x0+x1)/2 - center_offset
         candidates = []
         for i in range(len(events)-2):
             a, b, c = events[i:i+3]
@@ -183,7 +183,8 @@ def read_system(system, drawings, glyphs, words=()):
             if dots and n["beats"] is not None:
                 n["beats"] *= 1.5
         meter = bar.get("meter", system["meter"])
-        apply_triplets(events, words, top, g, meter)
+        # Bitmap note positions refer to the left edge of each head.
+        apply_triplets(events, words, top, g, meter, .65*g if system.get("bitmap") else 0)
         check_measure(bar, events, meter)
 
 

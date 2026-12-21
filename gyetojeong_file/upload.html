@@ -110,7 +110,7 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
 <span class="pick">파일 선택</span>
 <input type="file" id="file" aria-label="악보 파일 선택" required accept=".musicxml,.mxl,.xml,.pdf,.jpg,.jpeg,.png,.xlsx">
 </label>
-<p id="pdfInfo" hidden style="margin-top:10px;font-size:14px">디지털 PDF의 맨 위 선율을 읽어요. Bravura·Leland 등 SMuFL 표준 글꼴과 OpusStd·Maestro 등의 높은음자리표 악보를 최대 30쪽까지 지원해요. 자동 판독은 피아노 두 오선이 연결되고 박자가 바뀌거나 박수가 맞지 않으면 검토용 초안을 만듭니다. 오선이나 음표를 읽지 못하면 10쪽까지 그림 판독으로 다시 시도해요.</p>
+<p id="pdfInfo" hidden style="margin-top:10px;font-size:14px">디지털 PDF의 맨 위 선율을 읽어요. 음표가 작은 그림으로 저장된 일부 PDF도 지원해요. Bravura·Leland 등 SMuFL 표준 글꼴과 OpusStd·Maestro 등의 높은음자리표 악보를 최대 30쪽까지 지원해요. 자동 판독은 피아노 두 오선이 연결되고 박자가 바뀌거나 박수가 맞지 않으면 검토용 초안을 만듭니다. 오선이나 음표를 읽지 못하면 10쪽까지 그림 판독으로 다시 시도해요.</p>
 <div id="pixelOptions" hidden>
 <label><span id="readerLabel">PDF 판독 방식</span><select name="imageMeter">
 <option value="">자동 · 디지털 우선</option>
@@ -129,7 +129,7 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
 <option value="upper">피아노 · 두 줄마다 위 오선</option>
 </select></label>
 <label>원본 조표<select name="imageKey"><option value="0">조표 없음</option></select></label>
-<p style="font-size:14px">실험 기능 · 높은음자리표 선율을 읽어요. 판독에 실패하면 기울기·명암·점 잡음을 자동 보정해요. 이미지 1장 또는 그림 PDF 10쪽까지. 온음표부터 8분음표까지, 일부 점음표와 붙임줄을 추정해요. 한 기둥에 붙은 화음은 가장 높은 음을 찾아요. 쉼표, 임시표, 여러 성부, 반복은 지원하지 않아요. 변환 후 율명을 눌러 원본과 대조하세요.</p>
+<p style="font-size:14px">실험 기능 · 높은음자리표 선율을 읽어요. 판독에 실패하면 기울기·명암·점 잡음을 자동 보정해요. 이미지 1장 또는 그림 PDF 10쪽까지. 온음표부터 8분음표까지, 두 줄로 연결된 16분음표와 일부 점음표·붙임줄을 추정해요. 한 기둥에 붙은 화음은 가장 높은 음을 찾아요. 쉼표, 임시표, 여러 성부, 반복은 지원하지 않아요. 변환 후 율명을 눌러 원본과 대조하세요.</p>
 </div></div>
 <button type="button" class="demo" id="demo"><svg viewBox="0 0 24 24"><path d="M9 17V5l12-3v13M9 9l12-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/></svg>두 손 피아노 예제 열기<svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
 </section>

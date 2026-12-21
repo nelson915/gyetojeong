@@ -13,6 +13,7 @@ import pymupdf
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tests.test_bitmap_pdf import bitmap_score, outline_score
 from tests.test_pdf_pixels import chord_picture, piano_picture, shaded_pdf, shaded_photo, score as pixel_score
 
 site = Path(sys.argv[1]).resolve()
@@ -120,6 +121,35 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     page.click('#submit')
     page.wait_for_function("document.querySelector('#submit').disabled === false")
     assert '오선' in page.inner_text('#status'), page.inner_text('#status')
+    page.set_input_files('#file', dict(name='masks.pdf', mimeType='application/pdf',
+                                       buffer=bitmap_score()))
+    page.click('#submit')
+    page.wait_for_function("document.querySelector('#submit').disabled === false")
+    assert not page.inner_text('#status'), page.inner_text('#status')
+    state = json.loads(editor.locator('#state').text_content())
+    assert '그림으로 저장된' in state['source']['notice']
+    assert [(e['pitch'], e['ticks']) for e in state['events']] == [(None, 4)] + [(66, 4)]*3
+    editor.locator('#home').click()
+    page.wait_for_selector('iframe', state='detached')
+    page.set_input_files('#file', dict(name='partial.pdf', mimeType='application/pdf',
+                                       buffer=outline_score(False)))
+    page.click('#submit')
+    page.wait_for_function("document.querySelector('#submit').disabled === false")
+    assert not page.inner_text('#status'), page.inner_text('#status')
+    assert editor.locator('[data-missing]').count() == 1
+    editor.locator('#reviewNext').click()
+    assert '5.5박' in editor.locator('#reason').inner_text()
+    editor.locator('#pitch').select_option('67')
+    editor.locator('#beats').fill('1')
+    editor.locator('#edit button[type=submit]').click()
+    assert editor.locator('span[data-index]').count() == 6
+    editor.locator('[data-missing]').click()
+    assert editor.locator('#beats').input_value() == '3'
+    editor.locator('#cancel').click()
+    editor.locator('#undo').click()
+    assert editor.locator('span[data-index]').count() == 5
+    editor.locator('#home').click()
+    page.wait_for_selector('iframe', state='detached')
     for font in ('OpusStd', 'OpaqueSubset'):
         page.set_input_files('#file', dict(name='note.pdf', mimeType='application/pdf',
                                            buffer=sample_pdf(font)))

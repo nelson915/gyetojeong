@@ -37,6 +37,7 @@ header,aside b {background:#f1f5f3}
 aside {width:16mm; grid-template-rows:1fr 31mm 18mm 18mm 18mm 12mm}
 h1 {margin:auto; writing-mode:vertical-rl; letter-spacing:2px; font: bold 17pt "Noto Serif CJK KR",serif; max-height:155mm; overflow-wrap:anywhere}
 aside b {white-space:pre-line; text-align:center}
+[data-missing] {color:#aa2415;background:#ffe8df;font-weight:bold}
 #hint {text-align:center; margin:14px 0; font-size:13px}
 button:disabled {opacity:.5;cursor:default}
 dialog {border:0; color:#163b35; padding:26px; border-radius:16px; width:min(680px,94vw); box-shadow:0 16px 80px #001b1866}
@@ -152,6 +153,8 @@ const tables = @TABLES@;
 const $ = selector => document.querySelector(selector);
 const state = JSON.parse($('#state').textContent);
 const {events, source} = state;
+const isMissing = event => event.pitch === null && !event.checked &&
+  source?.missing?.includes(String(event.measure));
 let questions = [];
 let lastReviewed = -1;
 
@@ -246,7 +249,11 @@ function drawBeat(cell, slots, label) {
       if (index === undefined) continue;
       if (index === -1) { mark.textContent = '－'; continue; }
       const event = events[index];
-      if (event.pitch === null) mark.textContent = '△';
+      if (isMissing(event)) {
+        mark.textContent = '?';
+        mark.dataset.missing = '';
+        mark.title = event.review;
+      } else if (event.pitch === null) mark.textContent = '△';
       else mark.dataset.note = event.pitch;
       mark.dataset.index = word.dataset.index = index;
       if (event.ornament) mark.dataset.mark = event.ornament;
@@ -282,10 +289,14 @@ function redraw() {
     ' 마디 경계를 확인하세요.' : source?.draft ?
       '피아노 초안입니다. 위 오선에서 선율을 골랐어요. 인식 확인을 눌러 추정한 리듬과 원본을 대조하세요.' :
       source?.notice || '율명이나 쉼표를 눌러 편집하세요.';
+  const gaps = events.filter(isMissing);
+  if (gaps.length) $('#hint').textContent =
+    '읽지 못한 '+gaps.length+'마디를 ?로 표시했어요. 재생할 때는 쉬고 한글에는 쉼표로 저장돼요. ?를 눌러 채워 주세요.';
   questions = [];
   events.forEach((event, i) => { if (reviewReason(event, i)) questions.push(i); });
   $('#reviewNext').hidden = !questions.length;
-  $('#reviewNext').textContent = '인식 확인 '+questions.length+'개 ›';
+  if (gaps.length) questions = questions.filter(i => isMissing(events[i]));
+  $('#reviewNext').textContent = (gaps.length ? '미인식 마디 ' : '인식 확인 ')+questions.length+'개 ›';
   $('#undo').disabled = !historyStack.length;
   update(shift);
 }
@@ -296,7 +307,9 @@ function editNote(index) {
   const reason = reviewReason(events[index], index);
   if (reason) lastReviewed = index;
   $('#reason').hidden = !reason;
-  $('#reason').textContent = reason+' 적용하면 확인을 마칩니다.';
+  $('#reason').textContent = reason+(isMissing(events[index]) ?
+    ' 첫 음의 높이와 길이를 입력하세요. 남은 박은 ?로 남겨 다음 음을 넣을 수 있어요.' :
+    ' 적용하면 확인을 마칩니다.');
   $('#audioStatus').textContent = '';
   const event = events[index];
   let where = event.measure ? '원본 '+event.measure+'마디' : (index+1)+'번째 음';
@@ -396,14 +409,28 @@ $('#edit').onsubmit = e => {
     beats.reportValidity();
     return;
   }
-  historyStack.push([selected, event]);
+  const remaining = isMissing(event) ? Math.round(event.ticks*6)-units : 0;
+  if (remaining < 0 || (remaining && remaining<3)) {
+    beats.setCustomValidity('남은 박 길이와 같거나 최소 1/8박을 남겨 주세요.');
+    beats.reportValidity();
+    return;
+  }
+  if (remaining) {
+    events.splice(selected+1, 0, {...event, ticks:remaining/6});
+    source.points.splice(selected+1, 0, source.points[selected]);
+  }
+  historyStack.push([selected, event, remaining]);
   events[selected] = {...event, checked:true, pitch:pitch.value === '' ? null : Number(pitch.value),
     ticks:units/6, ornament:ornament.disabled ? "" : ornament.value, lyric:lyric.disabled ? '' : lyric.value};
   editor.close();
   redraw();
 };
 $('#undo').onclick = () => {
-  const [index, event] = historyStack.pop();
+  const [index, event, remaining] = historyStack.pop();
+  if (remaining) {
+    events.splice(index+1, 1);
+    source.points.splice(index+1, 1);
+  }
   events[index] = event;
   redraw();
 };

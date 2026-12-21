@@ -8,6 +8,9 @@ from gyetojeong_file.pdf_notes import extract_pages
 from gyetojeong_file.pdf_score import annotate_system, assemble, read_pdf, source_points
 
 
+INK_MASK = bytes(255 if i == ord("1") else 0 for i in range(256))
+
+
 class Box(NamedTuple):
     x0: float
     y0: float
@@ -31,8 +34,15 @@ def pages(reader):
         raise ValueError("PDF는 한 번에 1~30쪽까지 읽을 수 있습니다.")
     for index in range(count):
         page = json.loads(reader.read(index))
-        drawings = [dict(type=kind, rect=Box(*bounds), items=[("c" if curved else "l",)])
-                    for kind, curved, *bounds in page["drawings"]]
+        drawings = []
+        for kind, detail, *bounds in page["drawings"]:
+            drawing = dict(type=kind, rect=Box(*bounds), items=[])
+            if kind == "image":
+                w, h, mask = detail
+                drawing["mask"] = (w, h, mask.encode().translate(INK_MASK))
+            else:
+                drawing["items"].append(("c" if detail else "l",))
+            drawings.append(drawing)
         yield page["width"], drawings, page["words"], page["spans"]
 
 

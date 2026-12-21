@@ -112,13 +112,13 @@ SIGNS = {"b": -1, "n": 0, "#": 1}
 KEY_ROWS = {"b": [4, 1, 5, 2, 6, 3, 7], "#": [0, 3, -1, 2, 5, 1, 4]}
 
 
-def header(staff, glyphs, meter, clef="&"):
+def header(staff, glyphs, meter, clef="&", clef_x=None):
     gap = staff.gap
     marks = sorted((x, (y-staff.top)*2/gap, c) for x, y, c in glyphs
                    if staff.left <= x < staff.left + 18*gap and -2 <= (y-staff.top)*2/gap <= 9
                    and c not in (" ", "&", "?"))
     key = 0
-    end = staff.left + 3*gap
+    end = (staff.left if clef_x is None else clef_x) + 3*gap
     for x, row, c in marks:
         if (c not in KEY_ROWS or abs(key) == 7 or key * SIGNS[c] < 0
                 or abs(row - KEY_ROWS[c][abs(key)] - (2 if clef == "?" else 0)) > .25 or x-end > 2*gap):
@@ -224,6 +224,22 @@ def assign_pitches(notes, signs, key, curves, gap):
 def page_drawings(page):
     """Split independent stroked lines packed into one PDF path."""
     import pymupdf
+    resources = page.get_images()
+    masks = {xref: mask for xref, mask, *_ in resources if mask}
+    remaining = 4_000_000
+    # Avoid hashing whole-page scans when there are no symbol-sized resources.
+    has_tiles = any(4 <= w <= 256 and 4 <= h <= 256 for _, _, w, h, *_ in resources)
+    for image in page.get_image_info(xrefs=True) if has_tiles else ():
+        w, h = image['width'], image['height']
+        if image['xref'] and 4 <= w <= 256 and 4 <= h <= 256:
+            if w*h > remaining:
+                break
+            mask = masks.get(image['xref'])
+            pix = pymupdf.Pixmap(page.parent, mask or image['xref'])
+            if (mask or pix.alpha) and (pix.width, pix.height) == (w, h):
+                remaining -= w*h
+                yield dict(type='image', rect=pymupdf.Rect(image['bbox']), items=[],
+                           mask=(w, h, pix.samples[pix.n-1::pix.n]))
     for drawing in page.get_drawings():
         items = drawing["items"]
         if drawing["type"] == "s" and len(items) > 1 and all(i[0] == "l" for i in items):
@@ -265,10 +281,15 @@ def extract_pages(pages, on_system=None):
     next_bar = 1
     previous = None
     for page_number, (width, drawings, words, spans) in enumerate(pages, 1):
+        images = [d for d in drawings if d['type'] == 'image']
+        drawings = [d for d in drawings if d['type'] != 'image']
         rects = [d["rect"] for d in drawings]
         curves = [d["rect"] for d in drawings if any(i[0] == "c" for i in d["items"])]
         if any("tte" in span["font"].lower() for span in spans):
             recover_music_fonts(spans, list(detect_staves(rects, width)))
+        if images:
+            curves.extend(d['rect'] for d in drawings if d['type'] == 'f'
+                          and len(d['items']) >= 6 and d['rect'].width > d['rect'].height)
         glyphs = list(symbols_from_spans(spans))
         staves = list(detect_staves(rects, width, glyphs))
         rects += list(split_barlines(staves, rects))
@@ -277,13 +298,17 @@ def extract_pages(pages, on_system=None):
         if not melody:
             raise RecognitionError(f"{page_number}쪽에서 벡터 오선을 찾지 못했습니다.")
         for number, staff in enumerate(melody, 1):
+            bitmap = []
+            if images and not staff_clefs(staff, glyphs):
+                from gyetojeong_file.pdf_bitmaps import bitmap_symbols
+                bitmap = bitmap_symbols(staff, images, rects)
+                glyphs.extend(bitmap)
             clefs = staff_clefs(staff, glyphs)
             if not clefs or clefs[0][0] >= staff.left + 4*staff.gap:
-                names = sorted({s["font"].split("+")[-1][:40] for s in spans})
-                hint = ", ".join(names[:4]) or "문자 정보 없음"
-                raise RecognitionError(f"{page_number}쪽 {number}단에서 음자리표를 읽지 못했습니다. "
-                                 f"감지 글꼴 {hint}. MusicXML 또는 설치판 스캔 인식을 이용하세요.")
-            key, meter, end = header(staff, glyphs, meter, clefs[0][1])
+                raise RecognitionError(
+                    f"{page_number}쪽 {number}단에서 음자리표를 읽지 못했습니다. "
+                    "오선 왼쪽이 잘렸는지 확인하거나 그림 판독에서 원본 박자와 조표를 선택하세요.")
+            key, meter, end = header(staff, glyphs, meter, clefs[0][1], clefs[0][0] if bitmap else None)
             bounds = boundaries(staff, rects, end)
             # A courtesy time signature at the right edge belongs to the next system.
             if (len(bounds) > 2 and bounds[-1]-bounds[-2] < 4*staff.gap
@@ -318,6 +343,8 @@ def extract_pages(pages, on_system=None):
             next_bar += len(measures)
             systems.append(dict(page=page_number, system=number, staff=asdict(staff), paired=staff in paired,
                                 key=key, meter=initial_meter, measures=measures, notes=notes))
+            if bitmap:
+                systems[-1]['bitmap'] = True
             read_system(systems[-1], drawings, glyphs, words)
             previous = connect(systems[-1], previous, curves)
             if on_system:

@@ -70,6 +70,11 @@ def mark_repeats(system, glyphs, rects, words):
         if bar:
             bar["repeat_start" if min(nearby, key=lambda u: abs(u-x)) < x else "repeat_end"] = True
     for x, _, _, y, label, *_ in words:
+        if (system.get("bitmap") and label in ("1", "2")
+                and any(abs(r.x0-x) < 2*gap and r.width < gap*.2 and r.height > 3*gap
+                        and abs(r.y1-top) < 2*gap and r.y0 < y < r.y1 for r in rects)):
+            label += "."
+            y = top-3*gap
         if label not in ("1.", "2.") or not gap < top-y < 8*gap:
             continue
         bar = min(bars, key=lambda b: abs(b["left"]-x))
@@ -210,6 +215,11 @@ def assemble(path, systems, make_source, instrument, shift, title, pdf=False, dr
     if meter.endswith("/8"):
         pickup /= 1.5
     source = make_source(locations)
+    missing = [str(b['number']) for b in bars if 'unread' in b]
+    if missing:
+        source['missing'] = missing
+    if any(s.get('bitmap') for s in systems):
+        source['notice'] = '그림으로 저장된 음표와 오선의 위치를 함께 읽었어요. 율명을 눌러 원본과 대조하세요.'
     if systems[0].get('fallback'):
         key = systems[0]['key']
         signature = ('♯' if key > 0 else '♭') + str(abs(key)) + '개' if key else '조표 없음'

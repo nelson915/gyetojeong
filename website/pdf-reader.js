@@ -14,10 +14,12 @@ function drawings(page) {
       y0=Math.min(y0,v); y1=Math.max(y1,v);
     }
     const lines=[];
+    let segments=0;
     let last;
     path.walk({
       moveTo(x,y) { point(x,y); last=[a*x+c*y+e,b*x+d*y+f]; },
       lineTo(x,y) {
+        segments++;
         point(x,y);
         const next=[a*x+c*y+e,b*x+d*y+f];
         if (type==='s' && last) {
@@ -31,9 +33,30 @@ function drawings(page) {
     });
     if (!curve && lines.length>1) {
       for (const line of lines) items.push(line);
-    } else if (x0 <= x1) items.push([type,curve,x0,y0,x1,y1]);
+    } else if (x0 <= x1) items.push([type,curve || (type==='f' && segments>=6 && x1-x0>y1-y0),x0,y0,x1,y1]);
+  }
+  let remaining = 4000000;
+  function collectImage(image, matrix) {
+    const [a,b,c,d,x,y] = matrix;
+    if (items.length >= 50000) throw Error('complex page');
+    const w=image.getWidth(), h=image.getHeight();
+    if (a<=0 || d<=0 || Math.abs(b)>.01 || Math.abs(c)>.01 ||
+        w<4 || h<4 || w>256 || h>256) return;
+    if (w*h > remaining) return;
+    const softMask=image.getMask();
+    const pix=(softMask || image).toPixmap();
+    try {
+      if ((!softMask && !pix.getAlpha()) || pix.getWidth()!==w || pix.getHeight()!==h) return;
+      remaining-=w*h;
+      const pixels=pix.getPixels(), n=pix.getNumberOfComponents();
+      let mask='';
+      for (let i=n-1;i<pixels.length;i+=n) mask+=pixels[i]>127?'1':'0';
+      items.push(['image',[w,h,mask],x,y,x+a,y+d]);
+    } finally { pix.destroy(); softMask?.destroy(); }
   }
   const device = new mu.Device({
+    fillImage:collectImage,
+    fillImageMask:collectImage,
     fillPath(path, evenOdd, matrix) { collect(path,matrix,'f'); },
     strokePath(path, stroke, matrix) { collect(path,matrix,'s'); }
   });

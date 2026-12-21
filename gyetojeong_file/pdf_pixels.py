@@ -189,7 +189,13 @@ def read_marks(rows, staff, stem_rows=None, repaired=False):
         if not flag:
             flag = (density(x+.35*g, tip-side*.85*g, .3, .45) > .5
                     and density(x+.75*g, tip-side*1.25*g, .3, .45) > .5)
-        beats = 2 if hollow else .5 if beam or flag else 1
+        # Look for two parallel stripes extending away from the same stem.
+        # A single flag curves back and should not fill both sample columns.
+        double = beam and any(
+            all(density(x+d*dx*g, tip-side*dy*g, .36, .28) > .65
+                for dx in (.5, .95) for dy in (.24, 1.0))
+            for d in (-1, 1))
+        beats = 2 if hollow else .25 if double else .5 if beam or flag else 1
         dot_y = cy-.5*g if abs((cy-top)/g-round((cy-top)/g)) < .1 else cy
         def isolated_dot(dx):
             return (density(dx, dot_y, .24, .24) > .55
@@ -247,8 +253,11 @@ def tie_arc(rows, staff, left, right, y):
 
 def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
     args = width, scale, page, first, meter, key, mode
+    partial = None
     try:
-        return _read_page(pixels, *args)
+        partial = _read_page(pixels, *args)
+        if not any(s['rests'] for s in partial):
+            return partial
     except RecognitionError as original:
         # Release the failed pass and its page-sized buffers before retrying.
         reason = str(original)
@@ -258,7 +267,19 @@ def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
     try:
         systems = _read_page(cleaned, *args, repaired=True)
     except RecognitionError as retry:
+        if partial:
+            return partial
         raise RecognitionError(f'{reason} 자동 보정 후에도 판독하지 못했어요.') from retry
+    if partial:
+        def layout(score):
+            return [len(s['measures']) for s in score]
+
+        def missing(score):
+            return sum(len(s['rests']) for s in score)
+
+        if (layout(partial) != layout(systems) or partial[0]['meter'] != systems[0]['meter']
+                or missing(systems) >= missing(partial)):
+            return partial
     for system in systems:
         system['correction'] = angle
         if angle:
@@ -316,7 +337,7 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
     systems = []
     previous_staff = None
     for number, (staff, bounds, marks) in enumerate(layouts, 1):
-        notes, measures = [], []
+        notes, measures, rests = [], [], []
         retries = {}
         for left, right in zip(bounds, bounds[1:]):
             bar = dict(number=first, left=left/scale, right=right/scale, review=False)
@@ -359,14 +380,25 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                     break
             else:
                 expected = '박자' if meter == 'auto' else meter+'박자'
-                raise RecognitionError(f"{page}쪽 {number}단 {first}마디에서 {original_beats:g}박을 읽었습니다. "
-                                 f"명암을 바꿔도 맞지 않아요. {expected}와 원본을 확인해 주세요.")
+                message = (f"{page}쪽 {number}단 {first}마디에서 {original_beats:g}박을 읽었습니다. "
+                           f"{expected}와 원본을 확인해 주세요.")
+                if meter == 'auto':
+                    raise RecognitionError(message)
+                # An unresolved measure is silent. Never stretch the detected
+                # notes or shift all later onsets to force the bar to fit.
+                events = []
+                gap = dict(kind='rest', measure=first, x=(left+right)/2/scale,
+                           y=(staff.top+2*staff.gap)/scale, beats=int(meter[0]),
+                           draft_review=message, missing=True)
+                rests.append(gap)
+                bar['unread'] = original_beats
+                check_measure(bar, [gap], meter)
             notes.extend(events)
             measures.append(bar)
             first += 1
         assign_pitches(notes, [], key, [], staff.gap/scale)
         for a, b in zip(notes, notes[1:]):
-            if a["midi"] == b["midi"] and tie_arc(rows, staff, a["x"]*scale+.6*staff.gap,
+            if b["measure"]-a["measure"] <= 1 and a["midi"] == b["midi"] and tie_arc(rows, staff, a["x"]*scale+.6*staff.gap,
                                                    b["x"]*scale+.6*staff.gap, a["y"]*scale):
                 a["tie_out"] = b["tie_in"] = True
         # A tie split at a system break has an arc at both margins.
@@ -374,7 +406,7 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
             a, b = systems[-1]['notes'][-1], notes[0]
             end = previous_staff.right
             start = b['x']*scale + .6*staff.gap
-            if (a['midi'] == b['midi']
+            if (b['measure'] == a['measure']+1 and a['midi'] == b['midi']
                     and end - a['x']*scale < 7*previous_staff.gap
                     and start - staff.left < 9*staff.gap
                     and tie_arc(rows, previous_staff, end-2.5*previous_staff.gap, end, a['y']*scale)
@@ -383,9 +415,11 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
         previous_staff = staff
         original = Staff(staff.left/scale, staff.right/scale, staff.top/scale, staff.gap/scale)
         systems.append(dict(page=page, system=number, staff=asdict(original), key=key,
-                            meter=meter, measures=measures, notes=notes, rests=[]))
+                            meter=meter, measures=measures, notes=notes, rests=rests))
     if not systems:
         raise RecognitionError(f'{page}쪽에서 수평 오선을 찾지 못했습니다. 기울기와 해상도를 확인하세요.')
+    if not any(s['notes'] for s in systems):
+        raise RecognitionError(systems[0]['rests'][0]['draft_review'])
     return systems
 
 
