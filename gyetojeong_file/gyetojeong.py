@@ -214,6 +214,7 @@ def render(events, title, instrument, shift, pickup=0, source=None, meter="4/4")
     # 악보의 가사나 제목이 script 요소를 닫지 못하도록 한다.
     payload = json.dumps(state, ensure_ascii=False).replace("<", r"\u003c")
     template = template.replace("@FINGERING@", (folder / "fingering.js").read_text(encoding="utf8"))
+    template = template.replace("@PRACTICE@", (folder / "practice.js").read_text(encoding="utf8"))
     return (template.replace("@TABLES@", json.dumps(tables, ensure_ascii=False))
             .replace("@STATE@", payload)
             .replace("@PAGES@", "".join(pages)))

@@ -81,6 +81,14 @@ dialog p {color:#476560; font-size:13px}
  [data-index] {cursor:pointer}
  [data-index]:is(:hover,:focus) {background:#ffe0a2; border-radius:4px; outline:3px solid #ffe0a2}
 }
+@media screen {
+ #practice {flex-basis:100%; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px}
+ #practice input[type=number] {width:5em; padding:5px; font:inherit; border:0; border-radius:4px}
+ #practice button {padding:6px 12px}
+ #play {background:#bcebd8; min-width:6em}
+ .beat.current {background:#ffedba; box-shadow:inset 0 0 0 2px #c77b25}
+ #position {font-variant-numeric:tabular-nums; min-width:90px}
+}
 @media print {
  #analysis, #hint, dialog {display:none}
  nav {display:none}
@@ -92,7 +100,18 @@ dialog p {color:#476560; font-size:13px}
 <button data-step="-12">−12</button><button data-step="-1">−1</button>
 <output></output><button data-step="1">+1</button><button data-step="12">+12</button>
 <button id="reset">원키</button><button id="undo" disabled>되돌리기</button>
-<button id="reviewNext" hidden></button><button id="save">편집본 저장</button><button id="hwpx" hidden>한글 저장</button><button id="print">PDF 저장 · 인쇄</button></nav>
+<button id="reviewNext" hidden></button><button id="save">편집본 저장</button><button id="hwpx" hidden>한글 저장</button><button id="print">PDF 저장 · 인쇄</button>
+<div id="practice" role="group" aria-label="구간 연습">
+<button id="play">재생</button><button id="stop">정지</button>
+<label>빠르기 <input id="tempo" type="number" min="30" max="240" required value="90"> BPM</label>
+<label>마디 <input id="fromBar" aria-label="시작 마디" type="number" required></label>
+– <input id="toBar" aria-label="끝 마디" type="number" required>
+<label><input id="loop" type="checkbox"> 반복</label>
+<span id="position"></span>
+<button id="connectMidi">MIDI 연결</button>
+<select id="port" aria-label="재생 출력" hidden style="max-width:160px"><option value="">기본 소리</option></select>
+<button id="midi" title="선택한 구간을 한 번 저장합니다">MIDI 저장</button>
+</div></nav>
 <details id="analysis"><summary>6공 운지 · 키 추천</summary><div id="recommendations"></div></details>
 <div id="hint" role="status">율명이나 쉼표를 눌러 편집하세요.</div>
 <main>@PAGES@</main>
@@ -170,6 +189,7 @@ function yul(midi) {
 }
 
 function update(value) {
+  stopPractice();
   shift = Math.min(24, Math.max(-24, value));
   const key = (shift > 0 ? '+' : '') + shift + ' 반음';
   $('output').textContent = key;
@@ -244,6 +264,7 @@ function redraw() {
     page.querySelector('aside b:last-child').textContent = (i+1)+' / '+pages;
   });
   main.querySelectorAll('.beat').forEach((cell, i) => drawBeat(cell, grid[i], state.labels[i]));
+  setScoreLength(tick - begin, begin);
   const delta = tick-begin-Math.round(state.total*6);
   $('#hint').textContent = delta ? '원곡보다 '+beatText(Math.abs(delta))+'박 '+(delta>0?'길어졌습니다.':'짧아졌습니다.')+
     ' 마디 경계를 확인하세요.' : '율명이나 쉼표를 눌러 편집하세요.';
@@ -256,6 +277,7 @@ function redraw() {
 }
 
 function editNote(index) {
+  stopPractice();
   selected = index;
   const reason = reviewReason(events[index], index);
   if (reason) lastReviewed = index;
@@ -302,6 +324,7 @@ main.onkeydown = e => {
 };
 pitch.onchange = () => { showFingering(); ornament.disabled = lyric.disabled = pitch.value === ''; };
 let audio;
+@PRACTICE@
 let playing = [];
 function stopPreview() {
   for (const tone of playing) tone.stop();
@@ -398,12 +421,17 @@ hangul.onclick = async () => {
 };
 $('#print').onclick = () => window.print();
 $('#save').onclick = () => {
+  stopPractice();
   state.instrument = flute.value;
   state.shift = shift;
   const copy = document.documentElement.cloneNode(true);
   copy.querySelector('#state').textContent = JSON.stringify(state).replace(/</g, '\\u003c');
   copy.querySelector('#original img').removeAttribute('src');
   copy.querySelector('#pitch').replaceChildren();
+  copy.querySelector('#port').replaceChildren(new Option('기본 소리',''));
+  copy.querySelector('#port').hidden = true;
+  copy.querySelector('#connectMidi').disabled = false;
+  copy.querySelector('#play').disabled = false;
   copy.querySelector('body').classList.remove('ready');
   const file = new Blob(['<!doctype html>\n',copy.outerHTML],{type:'text/html;charset=utf-8'});
   const link = document.createElement('a');
