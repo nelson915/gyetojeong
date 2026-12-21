@@ -3,21 +3,30 @@ import re
 from collections import Counter
 from dataclasses import asdict
 
-from gyetojeong_file.pdf_notes import Staff, assign_pitches, note_heads
+from gyetojeong_file.pdf_notes import RecognitionError, Staff, assign_pitches, note_heads
 from gyetojeong_file.pdf_rhythm import check_measure
 
 INK = bytes(int(i < 170) for i in range(256))
 RUN = re.compile(b'\x01+')
 
 
-def staves(rows):
+def staves(rows, repaired=False):
     # A staff line spans most of the printed area. Collapse its thickness.
     lines = []
     for y, row in enumerate(rows):
         if row.count(1) < len(row)*.45:
             continue
-        # Bridge small breaks from JPEG compression.
-        line = re.sub(b'(?<=\x01)\x00{1,5}(?=\x01)', b'\x01', row)
+        if repaired:
+            # A rotated line can step between adjacent rows. Combine the
+            # band before estimating its extent, not the first faint edge.
+            band = 0
+            for neighbor in rows[max(0, y-2):y+3]:
+                band |= int.from_bytes(neighbor, 'little')
+            line = re.sub(b'(?<=\x01)\x00{1,10}(?=\x01)', lambda m: b'\x01'*len(m[0]),
+                          band.to_bytes(len(row), 'little'))
+        else:
+            # Bridge small breaks from JPEG compression.
+            line = re.sub(b'(?<=\x01)\x00{1,5}(?=\x01)', b'\x01', row)
         run = max(RUN.finditer(line), key=lambda m: len(m[0]))
         if len(run[0]) < len(row)*.4:
             continue
@@ -38,11 +47,11 @@ def staves(rows):
             yield Staff(left, right, centers[0], gap)
 
 
-def melody_staves(rows, mode):
-    found = list(staves(rows))
+def melody_staves(rows, mode, repaired=False):
+    found = list(staves(rows, repaired))
     if mode == 'upper':
         if len(found) % 2:
-            raise ValueError('피아노 위·아래 오선이 모두 보이도록 하거나 자동 선택을 사용하세요.')
+            raise RecognitionError('피아노 위·아래 오선이 모두 보이도록 하거나 자동 선택을 사용하세요.')
         yield from found[::2]
         return
     i = 0
@@ -86,7 +95,7 @@ def verticals(rows, staff):
             yield (left+right)/2, a, b
 
 
-def read_marks(rows, staff, stem_rows=None):
+def read_marks(rows, staff, stem_rows=None, repaired=False):
     g, top = staff.gap, staff.top
     bars, notes = [staff.left], []
 
@@ -150,7 +159,7 @@ def read_marks(rows, staff, stem_rows=None):
         choices = []
         for side, end, tip in ((-1, b, a), (1, a, b)):
             center = x+side*.58*g
-            for offset in (-.35, 0, .35):
+            for offset in ((-.65, -.35, 0, .35, .65) if repaired else (-.35, 0, .35)):
                 y = top+round(((end-top)/g+offset)*2)*g/2
                 score = head_score(center, y, side)
                 choices.append((score, center, y, tip, side))
@@ -237,6 +246,33 @@ def tie_arc(rows, staff, left, right, y):
 
 
 def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
+    args = width, scale, page, first, meter, key, mode
+    try:
+        return _read_page(pixels, *args)
+    except RecognitionError as original:
+        # Release the failed pass and its page-sized buffers before retrying.
+        reason = str(original)
+
+    from gyetojeong_file.scan_cleanup import correct, image_clip
+    cleaned, reference, angle = correct(pixels, width)
+    try:
+        systems = _read_page(cleaned, *args, repaired=True)
+    except RecognitionError as retry:
+        raise RecognitionError(f'{reason} 자동 보정 후에도 판독하지 못했어요.') from retry
+    for system in systems:
+        system['correction'] = angle
+        if angle:
+            # Both PDF and photo viewers need coordinates in the leveled
+            # frame. Keep the original shading for visual comparison.
+            staff = system['staff']
+            top, gap = staff['top'], staff['gap']
+            system['leveled_clip'] = image_clip(
+                reference, width, round(staff['left']*scale), round((top-5*gap)*scale),
+                round(staff['right']*scale), round((top+9*gap)*scale))
+    return systems
+
+
+def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=False):
     if meter not in ('auto', '2/4', '3/4', '4/4') or not -7 <= key <= 7:
         raise ValueError('그림 판독의 박자와 조표를 확인하세요.')
     def raster(threshold):
@@ -248,10 +284,10 @@ def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
     staff_rows = rows
     # Compression can fade thin lines while the noteheads remain dark.
     # Separate line detection from note density to preserve hollow heads.
-    if not any(staves(rows)):
+    if not any(staves(rows, repaired)):
         staff_rows = raster(bytes(int(i < 210) for i in range(256)))
         stem_rows = raster(bytes(int(i < 200) for i in range(256)))
-    if not any(staves(staff_rows)):
+    if not any(staves(staff_rows, repaired)):
         staff_rows = raster(bytes(int(i < 232) for i in range(256)))
         stem_rows = staff_rows
         rows = raster(bytes(int(i < 215) for i in range(256)))
@@ -259,10 +295,10 @@ def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
     # needs an explicit meter rather than a guess at missing notes.
     layouts = []
     counts = Counter()
-    for staff in melody_staves(staff_rows, mode):
+    for staff in melody_staves(staff_rows, mode, repaired):
         if len(layouts) >= 40:
             raise ValueError('그림 판독은 한 쪽에 40단까지 지원합니다.')
-        bounds, marks = read_marks(rows, staff, stem_rows)
+        bounds, marks = read_marks(rows, staff, stem_rows, repaired)
         layouts.append((staff, bounds, marks))
         if meter == 'auto':
             for left, right in zip(bounds, bounds[1:]):
@@ -272,7 +308,7 @@ def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
     if meter == 'auto' and layouts:
         votes = counts.most_common(2)
         if len(votes) == 2 and votes[0][1] == votes[1][1]:
-            raise ValueError(f'{page}쪽에서 박자를 구분하기 어려워요. 그림 판독에서 원본 박자를 지정하세요.')
+            raise RecognitionError(f'{page}쪽에서 박자를 구분하기 어려워요. 그림 판독에서 원본 박자를 지정하세요.')
         if votes:
             meter = f'{votes[0][0]}/4'
 
@@ -284,7 +320,7 @@ def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
         retries = {}
         for left, right in zip(bounds, bounds[1:]):
             bar = dict(number=first, left=left/scale, right=right/scale, review=False)
-            for threshold in (None, 135, 208):
+            for threshold in ((None, 155, 185, 135, 208) if repaired else (None, 135, 208)):
                 candidates = marks
                 if threshold is not None:
                     # Reuse each pass across bad bars, retaining the original
@@ -293,8 +329,8 @@ def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
                         if threshold not in alternatives:
                             alternatives[threshold] = raster(bytes(int(i < threshold) for i in range(256)))
                         alternate = alternatives[threshold]
-                        stems = (stem_rows or rows) if threshold < 170 else alternate
-                        limits, found = read_marks(alternate, staff, stems)
+                        stems = (stem_rows or rows) if repaired or threshold < 170 else alternate
+                        limits, found = read_marks(alternate, staff, stems, repaired)
                         aligned = len(limits) == len(bounds) and all(
                             abs(x-y) < .4*staff.gap for x, y in zip(limits, bounds))
                         retries[threshold] = found if aligned else []
@@ -323,7 +359,7 @@ def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
                     break
             else:
                 expected = '박자' if meter == 'auto' else meter+'박자'
-                raise ValueError(f"{page}쪽 {number}단 {first}마디에서 {original_beats:g}박을 읽었습니다. "
+                raise RecognitionError(f"{page}쪽 {number}단 {first}마디에서 {original_beats:g}박을 읽었습니다. "
                                  f"명암을 바꿔도 맞지 않아요. {expected}와 원본을 확인해 주세요.")
             notes.extend(events)
             measures.append(bar)
@@ -349,7 +385,7 @@ def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
         systems.append(dict(page=page, system=number, staff=asdict(original), key=key,
                             meter=meter, measures=measures, notes=notes, rests=[]))
     if not systems:
-        raise ValueError(f'{page}쪽에서 수평 오선을 찾지 못했습니다. 기울기와 해상도를 확인하세요.')
+        raise RecognitionError(f'{page}쪽에서 수평 오선을 찾지 못했습니다. 기울기와 해상도를 확인하세요.')
     return systems
 
 

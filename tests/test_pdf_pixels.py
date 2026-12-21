@@ -68,6 +68,31 @@ def chord_picture(extension):
         return page.get_pixmap(matrix=pymupdf.Matrix(3, 3)).tobytes(extension)
 
 
+def shaded_photo(angle):
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=360, height=260)
+        page.insert_image(page.rect, stream=piano_picture('png'))
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(3, 3).prerotate(angle),
+                              colorspace=pymupdf.csGRAY)
+    # A paper shadow from left to right and faded ink.
+    data = bytearray(pix.samples)
+    for x in range(pix.width):
+        paper = 145 + 100*x//pix.width
+        levels = bytes(paper - (255-v)*70//255 for v in range(256))
+        data[x::pix.width] = data[x::pix.width].translate(levels)
+    for i in range(0, len(data), 151):
+        data[i] = 0
+    return pymupdf.Pixmap(pymupdf.csGRAY, pix.width, pix.height, bytes(data), False)
+
+
+def shaded_pdf():
+    with pymupdf.open() as doc:
+        pix = shaded_photo(3)
+        page = doc.new_page(width=pix.width/3, height=pix.height/3)
+        page.insert_image(page.rect, pixmap=pix)
+        return doc.tobytes(deflate=True)
+
+
 class PixelReader(unittest.TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
@@ -166,9 +191,32 @@ class PixelReader(unittest.TestCase):
                 i = y*pix.width+x
                 pixels[i] = max(190, pixels[i])
         system, = read_page(bytes(pixels), pix.width, 1, 1, 1, 'auto', 0)
+        self.assertNotIn('correction', system)
         self.assertEqual(system['meter'], '2/4')
         self.assertEqual([b.get('retried', False) for b in system['measures']], [True, False])
         self.assertEqual([n['midi'] for n in system['notes']], [67]*4)
+
+    def test_shadow_noise_and_tilt(self):
+        for angle in (0, 3, -4, 6):
+            with self.subTest(angle=angle):
+                pix = shaded_photo(angle)
+                system, = read_page(pix.samples, pix.width, 1, 1, 1, 'auto', 0)
+                self.assertAlmostEqual(system['correction'], angle, delta=.1)
+                self.assertEqual([(n['midi'], n['beats']) for n in system['notes']], [(67, 1)]*4)
+                if angle:
+                    clip = pymupdf.Pixmap(system['leveled_clip'])
+                    self.assertGreater(clip.width, 900)
+
+    def test_scan_cleanup_preview(self):
+        self.path.write_bytes(shaded_pdf())
+        self.assertIn('자동 보정'.encode(), preview(self.path, dict(pdfDraft='auto')))
+
+    def test_denoise_preserves_line(self):
+        from gyetojeong_file.scan_cleanup import despeckle
+        white = b'\xff'*7
+        black = b'\x00'*7
+        data = white*2 + b'\xff'*3 + b'\x00' + b'\xff'*3 + white*2 + black + white
+        self.assertEqual(despeckle(data, 7), white*5 + black + white)
 
     def test_wrong_meter_and_page_limit(self):
         self.path.write_bytes(score())

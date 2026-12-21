@@ -103,6 +103,11 @@ def staff_images(path, systems, locations):
         for system in systems:
             page = doc[system["page"] - 1]
             staff = system["staff"]
+            if 'leveled_clip' in system:
+                key = f"{system['page']}-{system['system']}"
+                images[key] = base64.b64encode(system.pop('leveled_clip')).decode('ascii')
+                positions[key] = (staff['left'], staff['right']-staff['left'], staff['gap'])
+                continue
             gap, top = staff["gap"], staff["top"]
             clip = pymupdf.Rect(staff["left"], top-5*gap, staff["right"], top+9*gap) & page.rect
             image = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), clip=clip, colorspace=pymupdf.csGRAY)
@@ -212,7 +217,12 @@ def assemble(path, systems, make_source, instrument, shift, title, pdf=False, dr
                             "원본과 다르면 그림 판독에서 박자와 조표를 지정하세요.")
     elif systems[0].get('inferred_meter'):
         source['notice'] = f'{meter}박자로 추정했어요. 원본과 다르면 이미지 박자를 직접 선택하세요.'
-    if any(b.get('retried') for b in bars):
+    corrected = [s['correction'] for s in systems if 'correction' in s]
+    if corrected:
+        kind = '기울기와 명암' if any(corrected) else '명암과 잡음'
+        source['notice'] = (source.get('notice', '') +
+                            f' {kind}을 자동 보정했어요. 율명을 눌러 원본과 비교하세요.').strip()
+    elif any(b.get('retried') for b in bars):
         source['notice'] = (source.get('notice', '') +
                             ' 명암을 바꿔 다시 읽은 마디가 있어요. 인식 확인에서 원본과 대조하세요.').strip()
     if draft:
