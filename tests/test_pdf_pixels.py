@@ -147,6 +147,29 @@ class PixelReader(unittest.TestCase):
         self.assertTrue(system["notes"][0]["tie_out"])
         self.assertTrue(system["notes"][1]["tie_in"])
 
+    def test_automatic_pdf_fallback_and_strict_mode(self):
+        self.path.write_bytes(score(raster=True, count=2))
+        with self.assertRaisesRegex(ValueError, '벡터 오선'):
+            preview(self.path, {})
+        result = preview(self.path, dict(pdfDraft='auto'))
+        self.assertIn('그림 판독으로 다시'.encode(), result)
+        self.assertIn('2/4박자'.encode(), result)
+
+    def test_retry_only_faded_bar(self):
+        pix = pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.Pixmap(piano_picture('png')))
+        pixels = bytearray(pix.samples)
+        # Fade only the first note, leaving the staff and second bar intact.
+        for y in range(140, 300):
+            if any(abs(y-line) < 3 for line in range(180, 301, 30)):
+                continue
+            for x in range(180, 270):
+                i = y*pix.width+x
+                pixels[i] = max(190, pixels[i])
+        system, = read_page(bytes(pixels), pix.width, 1, 1, 1, 'auto', 0)
+        self.assertEqual(system['meter'], '2/4')
+        self.assertEqual([b.get('retried', False) for b in system['measures']], [True, False])
+        self.assertEqual([n['midi'] for n in system['notes']], [67]*4)
+
     def test_wrong_meter_and_page_limit(self):
         self.path.write_bytes(score())
         with self.assertRaisesRegex(ValueError, '1쪽 1단 1마디에서 2박'):

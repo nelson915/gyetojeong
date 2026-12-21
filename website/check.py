@@ -171,6 +171,15 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     page.wait_for_selector('iframe', state='detached')
     page.set_input_files('#file', dict(name='scan.pdf', mimeType='application/pdf',
                                        buffer=pixel_score(raster=True)))
+    page.click('#submit')
+    page.wait_for_function("document.querySelector('#submit').disabled === false")
+    assert not page.inner_text('#status'), page.inner_text('#status')
+    state = json.loads(editor.locator('#state').text_content())
+    assert '그림 판독으로 다시' in editor.locator('#hint').inner_text()
+    assert '2/4' in state['source']['notice'] and len(state['source']['points']) == 5
+    assert state['events'][0]['pitch'] == 65
+    editor.locator('#home').click()
+    page.wait_for_selector('iframe', state='detached')
     page.select_option('[name=imageMeter]', '2/4')
     page.select_option('[name=imageKey]', '1')
     page.click('#submit')
@@ -200,9 +209,10 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
         page.set_input_files('#file', dict(name='piano.'+suffix, mimeType=mime,
                                            buffer=picture))
         assert page.is_visible('#pixelDetails') and page.is_disabled('[name=mode]')
-        assert page.input_value('[name=imageMeter]') == '4/4'
+        assert page.input_value('[name=imageMeter]') == 'auto'
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        page.select_option('[name=imageMeter]', '2/4')
+        if suffix != 'webp':
+            page.select_option('[name=imageMeter]', '2/4')
         page.click('#submit')
         page.wait_for_function("document.querySelector('#submit').disabled === false")
         assert not page.inner_text('#status'), page.inner_text('#status')

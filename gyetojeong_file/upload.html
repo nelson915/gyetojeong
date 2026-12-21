@@ -110,10 +110,11 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
 <span class="pick">파일 선택</span>
 <input type="file" id="file" aria-label="악보 파일 선택" required accept=".musicxml,.mxl,.xml,.pdf,.jpg,.jpeg,.png,.xlsx">
 </label>
-<p id="pdfInfo" hidden style="margin-top:10px;font-size:14px">디지털 PDF의 맨 위 선율을 읽어요. Bravura·Leland 등 SMuFL 표준 글꼴과 OpusStd·Maestro 등의 높은음자리표 악보를 최대 30쪽까지 지원해요. 자동 판독은 피아노 두 오선이 연결되고 박자가 바뀌거나 박수가 맞지 않으면 검토용 초안을 만듭니다.</p>
+<p id="pdfInfo" hidden style="margin-top:10px;font-size:14px">디지털 PDF의 맨 위 선율을 읽어요. Bravura·Leland 등 SMuFL 표준 글꼴과 OpusStd·Maestro 등의 높은음자리표 악보를 최대 30쪽까지 지원해요. 자동 판독은 피아노 두 오선이 연결되고 박자가 바뀌거나 박수가 맞지 않으면 검토용 초안을 만듭니다. 오선이나 음표를 읽지 못하면 10쪽까지 그림 판독으로 다시 시도해요.</p>
 <div id="pixelOptions" hidden>
 <label><span id="readerLabel">PDF 판독 방식</span><select name="imageMeter">
-<option value="">자동 · 디지털 악보</option>
+<option value="">자동 · 디지털 우선</option>
+<option value="auto" hidden>자동 · 2/4, 3/4, 4/4 추정</option>
 <option value="strict">기본 판독만 · 리듬 추정 안 함</option>
 <option value="draft">피아노 초안 · 위 오선 선율</option>
 <option value="4/4">그림 판독 · 4/4박자</option>
@@ -187,13 +188,13 @@ function update(){
   const image=standalone&&/\.(png|webp|jpe?g)$/i.test(file.files[0]?.name);
   $('#readerLabel').textContent=image?'이미지 박자':'PDF 판독 방식';
   for(const option of fields.imageMeter.options){
-    option.hidden=option.disabled=image&&!option.value.endsWith('/4');
+    option.hidden=option.disabled=image ? option.value!=='auto'&&!option.value.endsWith('/4') : option.value==='auto';
   }
   $('#pdfInfo').hidden=!pdf;
   $('#pixelOptions').hidden=!(pdf||image)||fields.mode.value!=='solo';
   const draft=fields.imageMeter.value==='draft';
   $('#draftDetails').hidden=!draft;
-  $('#pixelDetails').hidden=!fields.imageMeter.value.endsWith('/4');
+  $('#pixelDetails').hidden=!image&&!fields.imageMeter.value.endsWith('/4');
   fields.mode.disabled=standalone&&(pdf||image);
   $('#voice').hidden=!['1','2'].includes(fields.mode.value);
   $('#part').hidden=(standalone&&(pdf||image))||/\.xlsx$/i.test(file.files[0]?.name);
@@ -203,7 +204,7 @@ file.onchange=()=>{
   $('#filename').textContent=name||'악보 파일을 여기에 놓으세요';
   $('.pick').textContent=name?'파일 변경':'파일 선택';
   fields.mode.value=/\.(png|jpe?g)$/i.test(name)&&!standalone?'scan':'solo';
-  fields.imageMeter.value=standalone&&/\.(png|webp|jpe?g)$/i.test(name)?'4/4':'';
+  fields.imageMeter.value=standalone&&/\.(png|webp|jpe?g)$/i.test(name)?'auto':'';
   fields.imageStaff.value='auto';
   fields.imageKey.value='0';
   fields.part.value=fields.voice.value='';
@@ -230,6 +231,7 @@ function processScore(buffer,options){
     const timeout=setTimeout(fail,90000);
     worker.onerror=fail;
     worker.onmessage=({data})=>{
+      if(data.progress){statusLine.textContent=data.progress;return;}
       clearTimeout(timeout);
       if(data.error) reject(Error(data.error));
       else resolve(data.bytes);

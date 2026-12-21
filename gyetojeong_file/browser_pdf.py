@@ -6,7 +6,7 @@ import zlib
 from typing import NamedTuple
 
 from gyetojeong_file.pdf_notes import extract_pages
-from gyetojeong_file.pdf_score import annotate_system, assemble, source_points
+from gyetojeong_file.pdf_score import annotate_system, assemble, read_pdf, source_points
 
 
 class Box(NamedTuple):
@@ -34,8 +34,6 @@ def pages(reader):
         page = json.loads(reader.read(index))
         drawings = [dict(type=kind, rect=Box(*bounds), items=[("c" if curved else "l",)])
                     for kind, curved, *bounds in page["drawings"]]
-        if not drawings:
-            raise ValueError(f"{index+1}쪽에 벡터 오선이 없습니다. 스캔 PDF는 설치판에서 열어 주세요.")
         yield page["width"], drawings, page["words"], page["spans"]
 
 
@@ -79,7 +77,9 @@ def convert_pdf(reader, path, options):
         images[key] = base64.b64encode(png).decode("ascii")
         positions[key] = (left, right-left, gap)
 
-    if options.get("imageMeter"):
+    def raster_score(settings):
+        images.clear()
+        positions.clear()
         from gyetojeong_file.pdf_pixels import extract_images
 
         def render(index):
@@ -90,9 +90,13 @@ def convert_pdf(reader, path, options):
                 photo = data, raster.width
             return data, raster.width, raster.scale
 
-        systems = extract_images(reader.count(), render, options, capture_image)
+        return extract_images(reader.count(), render, settings, capture_image)
+
+    if options.get("imageMeter"):
+        systems = raster_score(options)
     else:
-        systems = extract_pages(pages(reader), capture)
+        systems = read_pdf(lambda: extract_pages(pages(reader), capture), raster_score,
+                           options.get("pdfDraft") == "auto")
     book = assemble(path, systems, lambda points: source_points(images, positions, points),
                     options["instrument"], int(options["shift"]), options["title"],
                     draft=options.get("pdfDraft") == "1", auto=options.get("pdfDraft") == "auto")

@@ -8,7 +8,7 @@ from pathlib import Path
 from gyetojeong_file.repeats import play_order
 
 from gyetojeong_file.gyetojeong import BASE, METERS, convert
-from gyetojeong_file.pdf_notes import extract, symbols, page_spans, page_drawings
+from gyetojeong_file.pdf_notes import RecognitionError, extract, symbols, page_spans, page_drawings
 from gyetojeong_file.pdf_symbols import music_span
 from gyetojeong_file.pdf_rhythm import save_workbook
 
@@ -132,8 +132,43 @@ def needs_piano_draft(systems):
                     for b in bars))
 
 
+def read_pdf(digital, raster, auto):
+    """Retry recognition only, never export errors or an explicit reader choice."""
+    systems = None
+    try:
+        systems = digital()
+        if auto and not needs_piano_draft(systems):
+            validate_score(systems, systems[0]['meter'])
+        return systems
+    except RecognitionError as error:
+        if not auto:
+            raise
+        options = dict(imageMeter='auto', imageKey=0)
+        if systems:
+            # Do not discard a known meter, key change or printed order.
+            meters = {b.get('meter', s['meter']) for s in systems for b in s['measures']}
+            keys = {s['key'] for s in systems}
+            if (len(meters) != 1 or not meters <= {'2/4', '3/4', '4/4'} or len(keys) != 1
+                    or any(b.get('review') for s in systems for b in s['measures'])):
+                raise
+            options.update(imageMeter=meters.pop(), imageKey=keys.pop())
+        try:
+            recovered = raster(options)
+        except ValueError as retry:
+            raise ValueError(f'{error} 그림 판독도 실패했어요. {retry}') from retry
+        if systems:
+            def layout(score):
+                return [(s['page'], len(s['measures'])) for s in score]
+            if layout(recovered) != layout(systems):
+                raise ValueError(f'{error} 그림 판독에서 단이나 마디 수가 달라 원본 확인이 필요합니다.') from error
+        recovered[0]['fallback'] = True
+        return recovered
+
+
 def generate(path, instrument="정악", shift=0, title=None, pdf=True, draft=False, auto=False):
-    systems = extract(path, annotate_system)
+    from gyetojeong_file.pdf_pixels import extract_file
+    systems = read_pdf(lambda: extract(path, annotate_system),
+                       lambda options: extract_file(path, options), auto and not draft)
     return assemble(path, systems, lambda locations: staff_images(path, systems, locations),
                     instrument, shift, title, pdf, draft, auto)
 
@@ -148,8 +183,8 @@ def validate_score(systems, meter):
                 raise ValueError(f"{location}에서 인쇄된 마디 번호 {bar['printed']}와 순서가 다릅니다.")
             if bar["rhythm"] not in ("pickup", "ok"):
                 if bar["beats"] is None:
-                    raise ValueError(f"{location}에서 음표 길이를 읽지 못했습니다. 화음이 겹치면 피아노 초안을 선택해 보세요.")
-                raise ValueError(f"{location}의 {meter}박자에서 4분음표 기준 "
+                    raise RecognitionError(f"{location}에서 음표 길이를 읽지 못했습니다. 화음이 겹치면 피아노 초안을 선택해 보세요.")
+                raise RecognitionError(f"{location}의 {meter}박자에서 4분음표 기준 "
                                  f"{bar['expected']:g}박 중 {bar['beats']:g}박을 읽었습니다. 피아노 초안을 시도해 보세요.")
 
 
@@ -170,6 +205,16 @@ def assemble(path, systems, make_source, instrument, shift, title, pdf=False, dr
     if meter.endswith("/8"):
         pickup /= 1.5
     source = make_source(locations)
+    if systems[0].get('fallback'):
+        key = systems[0]['key']
+        signature = ('♯' if key > 0 else '♭') + str(abs(key)) + '개' if key else '조표 없음'
+        source['notice'] = (f"그림 판독으로 다시 읽었어요. {meter}박자, {signature} 기준입니다. "
+                            "원본과 다르면 그림 판독에서 박자와 조표를 지정하세요.")
+    elif systems[0].get('inferred_meter'):
+        source['notice'] = f'{meter}박자로 추정했어요. 원본과 다르면 이미지 박자를 직접 선택하세요.'
+    if any(b.get('retried') for b in bars):
+        source['notice'] = (source.get('notice', '') +
+                            ' 명암을 바꿔 다시 읽은 마디가 있어요. 인식 확인에서 원본과 대조하세요.').strip()
     if draft:
         source["draft"] = True
         # Keep playback ranges aligned with the printed measures in mixed meter.

@@ -255,6 +255,10 @@ def extract(path, on_system=None):
         return extract_pages(pages, on_system)
 
 
+class RecognitionError(ValueError):
+    """A different reader may recover missing notation."""
+
+
 def extract_pages(pages, on_system=None):
     systems = []
     meter = None
@@ -271,13 +275,13 @@ def extract_pages(pages, on_system=None):
         paired = {a for a, b in zip(staves, staves[1:]) if b.accompaniment}
         melody = [s for s in staves if not s.accompaniment]
         if not melody:
-            raise ValueError(f"{page_number}쪽에서 벡터 오선을 찾지 못했습니다.")
+            raise RecognitionError(f"{page_number}쪽에서 벡터 오선을 찾지 못했습니다.")
         for number, staff in enumerate(melody, 1):
             clefs = staff_clefs(staff, glyphs)
             if not clefs or clefs[0][0] >= staff.left + 4*staff.gap:
                 names = sorted({s["font"].split("+")[-1][:40] for s in spans})
                 hint = ", ".join(names[:4]) or "문자 정보 없음"
-                raise ValueError(f"{page_number}쪽 {number}단에서 음자리표를 읽지 못했습니다. "
+                raise RecognitionError(f"{page_number}쪽 {number}단에서 음자리표를 읽지 못했습니다. "
                                  f"감지 글꼴 {hint}. MusicXML 또는 설치판 스캔 인식을 이용하세요.")
             key, meter, end = header(staff, glyphs, meter, clefs[0][1])
             bounds = boundaries(staff, rects, end)
@@ -319,7 +323,7 @@ def extract_pages(pages, on_system=None):
             if on_system:
                 on_system(systems[-1], spans, glyphs, rects, words)
     if not any(s["notes"] for s in systems):
-        raise ValueError("지원하는 음표 머리를 찾지 못했습니다.")
+        raise RecognitionError("지원하는 음표 머리를 찾지 못했습니다.")
     return systems
 
 

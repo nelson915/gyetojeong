@@ -70,6 +70,13 @@ onmessage = async ({data:{buffer, options}}) => {
       if (options.mode !== 'solo') throw Error('ValueError: PDF는 단선율로 열어 주세요.');
       const {openScorePDF} = await import('./pdf-reader.js');
       reader = openScorePDF(buffer);
+      if (options.pdfDraft === 'auto') {
+        const raster = reader.raster;
+        reader.raster = index => {
+          postMessage({progress:`그림 판독으로 다시 읽고 있어요… ${index+1}/${reader.count()}쪽`});
+          return raster(index);
+        };
+      }
     }
     py.globals.set('reader', reader);
     py.globals.set('content', reader ? undefined : new Uint8Array(buffer));
@@ -78,11 +85,11 @@ onmessage = async ({data:{buffer, options}}) => {
     const bytes = result.toJs();
     postMessage({bytes},[bytes.buffer]);
   } catch (err) {
-    const reason = err.message.match(/ValueError: (.+)/);
+    const reason = [...err.message.matchAll(/(?:ValueError|RecognitionError): (.+)/g)].pop();
     const fallback = image ? '이미지를 읽지 못했어요. 선명한 JPG, PNG 또는 WebP로 다시 시도하세요.' : pdf ? 'PDF를 읽지 못했어요. SMuFL·OpusStd·Maestro 등으로 만든 디지털 악보와 네트워크 연결을 확인해 주세요.'
                          : '악보를 열 수 없습니다. 파일 형식과 네트워크 연결을 확인해 주세요.';
     const detail=reason?.[1];
-    postMessage({error:pdf && detail?.includes('벡터 오선') ?
+    postMessage({error:pdf && options.pdfDraft !== 'auto' && detail?.includes('벡터 오선') ?
       '오선을 찾지 못했어요. 표지를 제외한 디지털 악보를 선택하세요. 단선율은 그림 판독을 선택하거나 설치판에서 열어 주세요.' :
       detail || fallback});
   } finally {

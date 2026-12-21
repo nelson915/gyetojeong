@@ -1,5 +1,6 @@
 """Read level staff lines and melody notes from grayscale scores."""
 import re
+from collections import Counter
 from dataclasses import asdict
 
 from gyetojeong_file.pdf_notes import Staff, assign_pitches, note_heads
@@ -236,7 +237,7 @@ def tie_arc(rows, staff, left, right, y):
 
 
 def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
-    if meter not in ('2/4', '3/4', '4/4') or not -7 <= key <= 7:
+    if meter not in ('auto', '2/4', '3/4', '4/4') or not -7 <= key <= 7:
         raise ValueError('그림 판독의 박자와 조표를 확인하세요.')
     def raster(threshold):
         ink = pixels.translate(threshold)
@@ -250,29 +251,80 @@ def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
     if not any(staves(rows)):
         staff_rows = raster(bytes(int(i < 210) for i in range(256)))
         stem_rows = raster(bytes(int(i < 200) for i in range(256)))
-    systems = []
-    previous_staff = None
-    for number, staff in enumerate(melody_staves(staff_rows, mode), 1):
-        if number > 40:
+    if not any(staves(staff_rows)):
+        staff_rows = raster(bytes(int(i < 232) for i in range(256)))
+        stem_rows = staff_rows
+        rows = raster(bytes(int(i < 215) for i in range(256)))
+    # Infer from the page, not just the first bar. A tie in the vote
+    # needs an explicit meter rather than a guess at missing notes.
+    layouts = []
+    counts = Counter()
+    for staff in melody_staves(staff_rows, mode):
+        if len(layouts) >= 40:
             raise ValueError('그림 판독은 한 쪽에 40단까지 지원합니다.')
         bounds, marks = read_marks(rows, staff, stem_rows)
+        layouts.append((staff, bounds, marks))
+        if meter == 'auto':
+            for left, right in zip(bounds, bounds[1:]):
+                total = sum(beats for x, _, beats in marks if left <= x < right)
+                if total in (2, 3, 4):
+                    counts[int(total)] += 1
+    if meter == 'auto' and layouts:
+        votes = counts.most_common(2)
+        if len(votes) == 2 and votes[0][1] == votes[1][1]:
+            raise ValueError(f'{page}쪽에서 박자를 구분하기 어려워요. 그림 판독에서 원본 박자를 지정하세요.')
+        if votes:
+            meter = f'{votes[0][0]}/4'
+
+    alternatives = {}
+    systems = []
+    previous_staff = None
+    for number, (staff, bounds, marks) in enumerate(layouts, 1):
         notes, measures = [], []
+        retries = {}
         for left, right in zip(bounds, bounds[1:]):
             bar = dict(number=first, left=left/scale, right=right/scale, review=False)
-            events = []
-            for x, y, beats in marks:
-                if not left <= x < right:
-                    continue
-                head = next(note_heads(staff, [(x, y, '˙' if beats == 2 else 'œ')]), None)
-                if head:
-                    head.update(x=x/scale, y=y/scale, measure=first, kind='note',
-                                bar_start=left/scale, beats=beats, tie_in=False, tie_out=False,
-                                estimated=True)
-                    events.append(head)
-            check_measure(bar, events, meter)
-            if bar['rhythm'] != 'ok':
-                raise ValueError(f"{page}쪽 {number}단 {first}마디에서 {bar['beats']:g}박을 읽었습니다. "
-                                 f"{meter}박자와 원본을 확인하거나 설치판 스캔 인식을 이용하세요.")
+            for threshold in (None, 135, 208):
+                candidates = marks
+                if threshold is not None:
+                    # Reuse each pass across bad bars, retaining the original
+                    # bar lines and every bar that already passed validation.
+                    if threshold not in retries:
+                        if threshold not in alternatives:
+                            alternatives[threshold] = raster(bytes(int(i < threshold) for i in range(256)))
+                        alternate = alternatives[threshold]
+                        stems = (stem_rows or rows) if threshold < 170 else alternate
+                        limits, found = read_marks(alternate, staff, stems)
+                        aligned = len(limits) == len(bounds) and all(
+                            abs(x-y) < .4*staff.gap for x, y in zip(limits, bounds))
+                        retries[threshold] = found if aligned else []
+                    candidates = retries[threshold]
+                events = []
+                for x, y, beats in candidates:
+                    if not left <= x < right:
+                        continue
+                    head = next(note_heads(staff, [(x, y, '˙' if beats == 2 else 'œ')]), None)
+                    if head:
+                        head.update(x=x/scale, y=y/scale, measure=first, kind='note',
+                                    bar_start=left/scale, beats=beats, tie_in=False, tie_out=False,
+                                    estimated=True)
+                        events.append(head)
+                total = sum(e['beats'] for e in events)
+                if threshold is None:
+                    original_beats = total
+                if meter == 'auto':
+                    if total not in (2, 3, 4):
+                        continue
+                    meter = f'{int(total)}/4'
+                check_measure(bar, events, meter)
+                if bar['rhythm'] == 'ok':
+                    if threshold is not None:
+                        bar['retried'] = True
+                    break
+            else:
+                expected = '박자' if meter == 'auto' else meter+'박자'
+                raise ValueError(f"{page}쪽 {number}단 {first}마디에서 {original_beats:g}박을 읽었습니다. "
+                                 f"명암을 바꿔도 맞지 않아요. {expected}와 원본을 확인해 주세요.")
             notes.extend(events)
             measures.append(bar)
             first += 1
@@ -306,9 +358,12 @@ def extract_images(count, render, options, capture=None):
         raise ValueError('그림 판독은 암호가 없는 PDF 1~10쪽까지 지원합니다.')
     systems = []
     first = 1
+    meter = options['imageMeter']
     for index in range(count):
-        for system in read_page(*render(index), index+1, first, options['imageMeter'],
+        for system in read_page(*render(index), index+1, first, meter,
                                 int(options.get('imageKey', 0)), options.get('imageStaff', 'auto')):
+            system['inferred_meter'] = options['imageMeter'] == 'auto'
+            meter = system['meter']
             first += len(system['measures'])
             systems.append(system)
             if capture:
