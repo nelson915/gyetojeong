@@ -13,6 +13,7 @@ import pymupdf
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tests.test_optical import example as optical_example
 from tests.test_scan_symbols import compound, scan
 from tests.test_bitmap_pdf import bitmap_score, outline_score
 from tests.test_pdf_pixels import chord_picture, piano_picture, shaded_pdf, shaded_photo, score as pixel_score
@@ -319,6 +320,20 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     assert state['meter'] == '2/4'
     assert [(n['pitch'], n['ticks']) for n in state['events']] == [(67, 4)]*4
     assert '위 성부' in state['events'][0]['review']
+    page.go_back()
+    page.wait_for_selector('iframe', state='detached')
+    # Exercise the actual shipped network in Pyodide. A 6/8 bar has the
+    # same written duration as 3/4. Only the printed digits distinguish it.
+    page.set_input_files('#file', dict(name='neural.png', mimeType='image/png',
+                                       buffer=optical_example().tobytes('png')))
+    assert page.input_value('[name=imageKey]') == 'auto'
+    page.click('#submit')
+    page.wait_for_function("document.querySelector('#submit').disabled === false")
+    assert not page.inner_text('#status'), page.inner_text('#status')
+    state = json.loads(editor.locator('#state').text_content())
+    assert state['meter'] == '6/8', state['meter']
+    assert 'AI' in state['source']['notice'], state['source']['notice']
+    assert [e['pitch'] for e in state['events']] == [66, 69, 72, 74, None, 66, 69]
     page.go_back()
     page.wait_for_selector('iframe', state='detached')
     page.set_input_files('#file', dict(name='compound.png', mimeType='image/png',

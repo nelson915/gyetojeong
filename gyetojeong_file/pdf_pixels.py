@@ -3,6 +3,7 @@ import re
 from collections import Counter
 from dataclasses import asdict
 
+from gyetojeong_file.optical import Detector
 from gyetojeong_file.pdf_draft import separated_melody
 from gyetojeong_file.pdf_notes import RecognitionError, Staff, assign_pitches, note_heads
 from gyetojeong_file.gyetojeong import METERS
@@ -101,7 +102,8 @@ def verticals(rows, staff):
             yield (left+right)/2, a, b
 
 
-def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None):
+def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, detector=None, start=None):
+    tips = {}
     g, top = staff.gap, staff.top
     bars, notes = [staff.left], []
 
@@ -149,9 +151,12 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None):
         return None
 
     for x, a, b in verticals(stem_rows or rows, staff):
+        if detector and x < start:
+            continue
+        hit = detector.heads(x, a, b) if detector and 2.7*g <= b-a <= 8.5*g else None
         if x < staff.left+3.3*g or (x < staff.left+6.25*g and abs(a-top) < .25*g and abs(b-top-4*g) < .25*g):
             continue
-        if (top-.65*g < a < top+.2*g and b >= top+3.8*g
+        if not hit and (top-.65*g < a < top+.2*g and b >= top+3.8*g
                 and (b > top+7*g or (b < top+4.2*g and
                      max(density(x-.55*g, top+3.8*g, .7, .32),
                          density(x+.55*g, top+.2*g, .7, .32),
@@ -161,33 +166,39 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None):
             continue
         if not 2.7*g <= b-a <= 8.5*g:
             continue
-        # A rising stem ends on the right of a head, a falling one on the left.
-        choices = []
-        for side, end, tip in ((-1, b, a), (1, a, b)):
-            center = x+side*.58*g
-            for offset in ((-.65, -.35, 0, .35, .65) if repaired else (-.35, 0, .35)):
-                y = top+round(((end-top)/g+offset)*2)*g/2
-                score = head_score(center, y, side)
-                choices.append((score, center, y, tip, side))
-        if not choices:
-            continue
-        score, cx, cy, tip, side = max(choices)
-        if score < .3:
-            continue
-        # On an up-stem chord the bottom head anchors the stem. Search
-        # upwards on the staff grid, leaving room for the flag at the tip.
-        if side == -1:
-            bottom = cy
-            for step in range(2, 14):
-                y = bottom-step*g/2
-                if y < tip+1.65*g:
-                    break
-                candidate = head_score(cx, y, side)
-                if (candidate >= .28 and
-                        candidate > head_score(cx, y+.5*g, side)):
-                    cy = y
-        # Antialiasing can darken the opening in a low-resolution half note.
-        hollow = density(cx, cy, .44, .38) < .6
+        if detector:
+            if not hit:
+                continue
+            _, cx, cy, tip, side, kind = hit
+            hollow = kind == "head_half"
+        else:
+            # A rising stem ends on the right of a head, a falling one on the left.
+            choices = []
+            for side, end, tip in ((-1, b, a), (1, a, b)):
+                center = x+side*.58*g
+                for offset in ((-.65, -.35, 0, .35, .65) if repaired else (-.35, 0, .35)):
+                    y = top+round(((end-top)/g+offset)*2)*g/2
+                    score = head_score(center, y, side)
+                    choices.append((score, center, y, tip, side))
+            if not choices:
+                continue
+            score, cx, cy, tip, side = max(choices)
+            if score < .3:
+                continue
+            # On an up-stem chord the bottom head anchors the stem. Search
+            # upwards on the staff grid, leaving room for the flag at the tip.
+            if side == -1:
+                bottom = cy
+                for step in range(2, 14):
+                    y = bottom-step*g/2
+                    if y < tip+1.65*g:
+                        break
+                    candidate = head_score(cx, y, side)
+                    if (candidate >= .28 and
+                            candidate > head_score(cx, y+.5*g, side)):
+                        cy = y
+            # Antialiasing can darken the opening in a low-resolution half note.
+            hollow = density(cx, cy, .44, .38) < .6
         # A connecting beam continues to one side beyond the stem.
         beam = any(density(x+d*.55*g, tip-side*.22*g, .72, .36) > .58
                    for d in (-1, 1))
@@ -197,9 +208,10 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None):
                     and density(x+.75*g, tip-side*1.25*g, .3, .45) > .5)
         # Look for two parallel stripes extending away from the same stem.
         # A single flag curves back and should not fill both sample columns.
+        distances = (.55, 1.1) if detector else (.5, .95)
         double = beam and any(
             all(density(x+d*dx*g, tip-side*dy*g, .36, .28) > .65
-                for dx in (.5, .95) for dy in (.24, 1.0))
+                for dx in distances for dy in (.24, 1.0))
             for d in (-1, 1))
         beats = 2 if hollow else .25 if double else .5 if beam or flag else 1
         dot_y = cy-.5*g if abs((cy-top)/g-round((cy-top)/g)) < .1 else cy
@@ -213,6 +225,8 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None):
             beats *= 1.5
         # Stacked heads can form a second vertical along the opposite rim.
         mark = (cx-.6*g, cy, beats)
+        if detector and beam:
+            tips[mark] = (x, tip, side)
         if directions is not None:
             directions[mark] = 'up' if side == -1 else 'down'
         if notes and abs(notes[-1][0]-mark[0]) < .35*g:
@@ -226,7 +240,10 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None):
             whole = whole_note(left, right)
             if whole:
                 notes.append(whole)
-    return bars, sorted(notes)
+    notes.sort()
+    if detector:
+        detector.triplets(notes, tips, bars, directions)
+    return bars, notes
 
 
 def read_symbols(rows, staff, marks):
@@ -384,7 +401,7 @@ def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
 
 
 def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=False):
-    if (meter != 'auto' and meter not in METERS) or not -7 <= key <= 7:
+    if (meter != 'auto' and meter not in METERS) or (key is not None and not -7 <= key <= 7):
         raise ValueError('그림 판독의 박자와 조표를 확인하세요.')
     def raster(threshold):
         ink = pixels.translate(threshold)
@@ -395,9 +412,13 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
     staff_rows = rows
     # Compression can fade thin lines while the noteheads remain dark.
     # Separate line detection from note density to preserve hollow heads.
-    if not any(staves(rows, repaired)):
-        staff_rows = raster(bytes(int(i < 210) for i in range(256)))
-        stem_rows = raster(bytes(int(i < 200) for i in range(256)))
+    if repaired or not any(staves(rows)):
+        # Deskewing fades thin lines. Prefer the wider complete staff, but
+        # keep the first mask when raising the threshold merges lines.
+        lighter = raster(bytes(int(i < 210) for i in range(256)))
+        if any(staves(lighter, repaired)):
+            staff_rows = lighter
+            stem_rows = raster(bytes(int(i < 200) for i in range(256)))
     if not any(staves(staff_rows, repaired)):
         staff_rows = raster(bytes(int(i < 232) for i in range(256)))
         stem_rows = staff_rows
@@ -405,16 +426,39 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
     # Infer from the page, not just the first bar. A tie in the vote
     # needs an explicit meter rather than a guess at missing notes.
     layouts = []
+    printed = Counter()
+    neural_rows = None
+
+    def read_staff(staff, detector=None, start=None):
+        nonlocal neural_rows
+        directions = {}
+        stems = stem_rows
+        if detector:
+            if neural_rows is None:
+                neural_rows = raster(bytes(int(i < 198) for i in range(256)))
+            stems = neural_rows
+        limits, marks = read_marks(rows, staff, stems, repaired, directions, detector, start)
+        symbols, signs = read_symbols(rows, staff, marks)
+        if detector:
+            symbols, signs = detector.symbols(start, marks, symbols, signs)
+        return limits, exclude_sign_stems(marks, signs, staff.gap), symbols, signs, directions
+
     counts = Counter()
     voice_votes = Counter()
     for staff, paired in melody_staves(staff_rows, mode, repaired):
         if len(layouts) >= 40:
             raise ValueError('그림 판독은 한 쪽에 40단까지 지원합니다.')
-        directions = {}
-        bounds, marks = read_marks(rows, staff, stem_rows, repaired, directions)
-        symbols, signs = read_symbols(rows, staff, marks)
-        marks = exclude_sign_stems(marks, signs, staff.gap)
-        layouts.append((staff, bounds, marks, symbols, signs, paired, directions))
+        detector = Detector(pixels, width, staff)
+        start, printed_meter = detector.meter()
+        if printed_meter:
+            if key is None:
+                key = detector.signature(start)
+            printed[printed_meter] += 1
+            primary = read_staff(staff, detector, start)
+        else:
+            primary = read_staff(staff)
+        bounds, marks, symbols, signs, directions = primary
+        layouts.append((staff, paired, primary, start, printed_meter))
         if meter == 'auto':
             for left, right in zip(bounds, bounds[1:]):
                 total = sum(beats for x, _, beats in marks + symbols if left <= x < right and beats is not None)
@@ -428,6 +472,10 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                                separated_melody(notes, n-silence, staff.gap)]
                     if len(choices) == 1:
                         voice_votes[choices[0]] += 1
+    if key is None:
+        key = 0
+    if meter == 'auto' and len(printed) == 1:
+        meter = next(iter(printed))
     if meter == 'auto' and layouts:
         # Prefer the original meter vote. Use a separated voice only to
         # break a tie among the leaders, or if every bar overflowed.
@@ -446,26 +494,37 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
     alternatives = {}
     systems = []
     previous_staff = None
-    for number, (staff, bounds, marks, symbols, signs, paired, directions) in enumerate(layouts, 1):
-        notes, measures, rests = [], [], []
+    for number, (staff, paired, primary, start, printed_meter) in enumerate(layouts, 1):
+        bounds, marks, symbols, signs, directions = primary
+        notes, measures, rests, used_signs = [], [], [], []
         retries = {}
+        # On later systems a time signature is usually absent. Preserve
+        # complete bars and use the other reader for unresolved bars only.
+        passes = (None, 'other', 155, 185, 135, 208) if repaired else (None, 'other', 135, 208)
         for left, right in zip(bounds, bounds[1:]):
             bar = dict(number=first, left=left/scale, right=right/scale, review=False)
-            for threshold in ((None, 155, 185, 135, 208) if repaired else (None, 135, 208)):
-                candidates = marks
+            for threshold in passes:
+                candidates, silence, accidentals, stems = marks, symbols, signs, directions
                 if threshold is not None:
-                    # Reuse each pass across bad bars, retaining the original
-                    # bar lines and every bar that already passed validation.
                     if threshold not in retries:
-                        if threshold not in alternatives:
-                            alternatives[threshold] = raster(bytes(int(i < threshold) for i in range(256)))
-                        alternate = alternatives[threshold]
-                        stems = (stem_rows or rows) if repaired or threshold < 170 else alternate
-                        limits, found = read_marks(alternate, staff, stems, repaired, directions)
+                        if threshold == 'other':
+                            alternate = None if printed_meter else Detector(pixels, width, staff)
+                            limits, *proposal = read_staff(staff, alternate, start)
+                        else:
+                            if threshold not in alternatives:
+                                alternatives[threshold] = raster(bytes(int(i < threshold) for i in range(256)))
+                            alternate = alternatives[threshold]
+                            mask = (stem_rows or rows) if repaired or threshold < 170 else alternate
+                            directions_at_level = {}
+                            limits, found = read_marks(alternate, staff, mask, repaired, directions_at_level)
+                            proposal = (exclude_sign_stems(found, signs, staff.gap), symbols,
+                                        signs, directions_at_level)
                         aligned = len(limits) == len(bounds) and all(
                             abs(x-y) < .4*staff.gap for x, y in zip(limits, bounds))
-                        retries[threshold] = exclude_sign_stems(found, signs, staff.gap) if aligned else []
-                    candidates = retries[threshold]
+                        retries[threshold] = proposal if aligned else None
+                    if retries[threshold] is None:
+                        continue
+                    candidates, silence, accidentals, stems = retries[threshold]
                 events = []
                 for x, y, beats in candidates:
                     if not left <= x < right:
@@ -474,11 +533,11 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                     if head:
                         head.update(x=x/scale, y=y/scale, measure=first, kind='note',
                                     bar_start=left/scale, beats=beats, tie_in=False, tie_out=False,
-                                    stem=directions.get((x, y, beats)), estimated=True)
+                                    stem=stems.get((x, y, beats)), estimated=True)
                         events.append(head)
                 bar_rests = [dict(kind='rest', x=x/scale, y=y/scale, measure=first,
                                   beats=beats or (capacity(meter) if meter != 'auto' else None), estimated=True)
-                             for x, y, beats in symbols if left <= x < right]
+                             for x, y, beats in silence if left <= x < right]
                 if any(r['beats'] is None for r in bar_rests):
                     raise RecognitionError('전마디 쉼표의 길이를 정하려면 원본 박자를 지정하세요.')
                 total = sum(e['beats'] for e in events + bar_rests)
@@ -498,8 +557,11 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                 check_measure(bar, sorted(events + bar_rests, key=lambda e: e['x']), meter)
                 if bar['rhythm'] == 'ok':
                     rests.extend(bar_rests)
+                    used_signs.extend(s for s in accidentals if left <= s[0] < right)
                     if threshold is not None:
                         bar['retried'] = True
+                    if (threshold is None and printed_meter) or (threshold == 'other' and not printed_meter):
+                        bar['model'] = True
                     break
             else:
                 expected = '박자' if meter == 'auto' else meter+'박자'
@@ -519,7 +581,7 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
             notes.extend(events)
             measures.append(bar)
             first += 1
-        assign_pitches(notes, [(x/scale, y/scale, c) for x, y, c in signs], key, [], staff.gap/scale)
+        assign_pitches(notes, [(x/scale, y/scale, c) for x, y, c in used_signs], key, [], staff.gap/scale)
         timeline = sorted(notes + rests, key=lambda e: e['x'])
         for a, b in zip(timeline, timeline[1:]):
             if a['kind'] == 'rest' or b['kind'] == 'rest':
@@ -557,10 +619,15 @@ def extract_images(count, render, options, capture=None):
     systems = []
     first = 1
     meter = options['imageMeter']
+    key = options.get('imageKey', 'auto')
+    key = None if key == 'auto' else int(key)
     for index in range(count):
         for system in read_page(*render(index), index+1, first, meter,
-                                int(options.get('imageKey', 0)), options.get('imageStaff', 'auto')):
+                                key, options.get('imageStaff', 'auto')):
+            if key is None:
+                key = system['key']
             system['inferred_meter'] = options['imageMeter'] == 'auto'
+            system['inferred_key'] = options.get('imageKey', 'auto') == 'auto'
             meter = system['meter']
             first += len(system['measures'])
             systems.append(system)

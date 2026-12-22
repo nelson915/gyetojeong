@@ -33,7 +33,7 @@ def recognize(path, settings=None):
         scale = min(3, 2400 / image.width, 3200 / image.height)
         size = tuple(round(d * scale) for d in image.size)
         gray = image.convert("L").resize(size, Image.Resampling.BILINEAR)
-        meter, key = settings or ("auto", 0)
+        meter, key = settings or ("auto", None)
         return read_page(gray.tobytes(), gray.width, 1, 1, 1, meter, key), "raster"
 
 

@@ -166,7 +166,7 @@ def read_pdf(digital, raster, auto):
     except RecognitionError as error:
         if not auto:
             raise
-        options = dict(imageMeter='auto', imageKey=0)
+        options = dict(imageMeter='auto', imageKey='auto')
         if systems:
             # Do not discard a known meter, key change or printed order.
             meters = {b.get('meter', s['meter']) for s in systems for b in s['measures']}
@@ -233,13 +233,15 @@ def assemble(path, systems, make_source, instrument, shift, title, pdf=False, dr
         source['missing'] = missing
     if any(s.get('bitmap') for s in systems):
         source['notice'] = '그림으로 저장된 음표와 오선의 위치를 함께 읽었어요. 율명을 눌러 원본과 대조하세요.'
-    if systems[0].get('fallback'):
+    if systems[0].get('fallback') or systems[0].get('inferred_key') or systems[0].get('inferred_meter'):
         key = systems[0]['key']
         signature = ('♯' if key > 0 else '♭') + str(abs(key)) + '개' if key else '조표 없음'
-        source['notice'] = (f"그림 판독으로 다시 읽었어요. {meter}박자, {signature} 기준입니다. "
+        prefix = '그림 판독으로 다시 읽었어요. ' if systems[0].get('fallback') else ''
+        source['notice'] = (f"{prefix}{meter}박자, {signature} 기준입니다. "
                             "원본과 다르면 그림 판독에서 박자와 조표를 지정하세요.")
-    elif systems[0].get('inferred_meter'):
-        source['notice'] = f'{meter}박자로 추정했어요. 원본과 다르면 이미지 박자를 직접 선택하세요.'
+    if any(b.get('model') for b in bars):
+        source['notice'] = (source.get('notice', '') +
+                            ' AI가 읽은 음표와 쉼표를 원본과 대조해 주세요.').strip()
     corrected = [s['correction'] for s in systems if 'correction' in s]
     if corrected:
         kind = '기울기와 명암' if any(corrected) else '명암과 잡음'
@@ -247,7 +249,7 @@ def assemble(path, systems, make_source, instrument, shift, title, pdf=False, dr
                             f' {kind}을 자동 보정했어요. 율명을 눌러 원본과 비교하세요.').strip()
     elif any(b.get('retried') for b in bars):
         source['notice'] = (source.get('notice', '') +
-                            ' 명암을 바꿔 다시 읽은 마디가 있어요. 인식 확인에서 원본과 대조하세요.').strip()
+                            ' 다시 판독한 마디가 있어요. 인식 확인에서 원본과 대조하세요.').strip()
     if draft:
         source["draft"] = True
         # Keep playback ranges aligned with the printed measures in mixed meter.
