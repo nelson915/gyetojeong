@@ -11,6 +11,17 @@
 - 수동 재실행은 Actions → Test and publish → Run workflow에서 브랜치를 선택하세요. 배포하려면 `main`을 선택합니다.
 - 배포는 GitHub Actions에서 Pages로 직접 진행합니다. 기존 브랜치 배포가 켜져 있다면 `gh-pages`에 직접 푸시해 자동 배포본을 덮어쓰지 않도록 주의하세요.
 
+## 악보 인식 검증
+
+공개판은 `engine.zip`에 포함된 [기호 인식 모델](../gyetojeong_file/symbols.json)을 브라우저에서 실행합니다. 모델을 변경했다면 [워크플로](../.github/workflows/site.yml)와 같은 조건으로 기존 두 글꼴의 고정 검증곡 16개를 비교하세요.
+
+```sh
+python3 -m omr generate omr-data/ci --train 0 --val 16 --test 0
+python3 -m omr evaluate omr-data/ci --compare omr/baseline.json
+```
+
+MuseJazz와 Petaluma까지 확인하려면 [네 글꼴 시험 재현 방법](../docs/recognition.md#재현-방법)을 따르세요.
+
 ## 로컬 검증
 
 Python 3.12 환경에서 저장소 최상위 폴더를 열고 실행하세요. 첫 빌드는 `runtime.lock`에 고정한 파일을 내려받아 SHA-256을 대조합니다.
