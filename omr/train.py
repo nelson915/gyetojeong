@@ -113,7 +113,7 @@ def dataset(root, seed):
     return np.concatenate(images), np.array(labels), len(entries), len(set(entries))
 
 
-def train(root, output, seed=915, epochs=24):
+def train(root, output, seed=915, epochs=24, hidden=48):
     import sklearn
     from sklearn.neural_network import MLPClassifier
     from threadpoolctl import threadpool_limits
@@ -122,7 +122,7 @@ def train(root, output, seed=915, epochs=24):
     x, y, pages, songs = dataset(root, seed)
     print(songs, pages, Counter(y.tolist()), flush=True)
     model = MLPClassifier(
-        hidden_layer_sizes=(32,), random_state=seed, batch_size=512, learning_rate_init=0.003
+        hidden_layer_sizes=(hidden,), random_state=seed, batch_size=512, learning_rate_init=0.003
     )
     x = x.astype("f") / 255
     classes = np.unique(y)
@@ -158,7 +158,10 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--seed", type=int, default=915)
     parser.add_argument("--epochs", type=int, default=24)
+    parser.add_argument("--hidden", type=int, default=48, help="은닉층 유닛 수")
     args = parser.parse_args()
+    if args.hidden < 1:
+        parser.error("은닉층 유닛 수는 1 이상이어야 합니다.")
     if args.epochs < 1:
         parser.error("학습 횟수는 1 이상이어야 합니다.")
-    train(args.folder, args.output, args.seed, args.epochs)
+    train(args.folder, args.output, args.seed, args.epochs, args.hidden)

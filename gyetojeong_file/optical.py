@@ -67,7 +67,7 @@ class Detector:
         self.dy = [round(y * self.g) * width for y in YS]
         self.cache = {}
 
-    def at(self, x, y):
+    def at(self, x, y, *, trim_clef=False):
         """Classify a candidate in page coordinates, without crossing page edges."""
         x, y = round(x), round(y)
         if (
@@ -78,6 +78,16 @@ class Detector:
         ):
             return 0.0, "background"
         center = y * self.width + x
+        if trim_clef:
+            # The tail of the clef can touch the first flat. Mask just the
+            # left quarter of its window without changing ordinary scores.
+            return classify(
+                [
+                    0.0 if i < 3 else 255.0 - self.pixels[center + j + offset]
+                    for j in self.dy
+                    for i, offset in enumerate(self.dx)
+                ]
+            )
         if center not in self.cache:
             xs = [center + i for i in self.dx]
             self.cache[center] = classify([255.0 - self.pixels[j + i] for j in self.dy for i in xs])
@@ -108,22 +118,38 @@ class Detector:
         from gyetojeong_file.pdf_notes import KEY_ROWS
 
         g = self.g
-        result = []
-        for sign, kind in [(1, "sharp"), (-1, "flat")]:
+        results = []
+        for symbol, kind, sign in [("#", "sharp", 1), ("b", "flat", -1)]:
             x = self.staff.left + 2.8 * g
-            for index, step in enumerate(KEY_ROWS["#" if sign == 1 else "b"]):
+            count = 0
+            for index, step in enumerate(KEY_ROWS[symbol]):
                 y = self.staff.top + step * g / 2
-                limit = min(start - 2 * g, x + (3 if index == 0 else 1.5) * g)
-                while x < limit:
-                    probability, name = self.at(x, y)
-                    if probability > 0.995 and name == kind:
-                        x += 0.85 * g
-                        result.append(sign)
+                limit = min(start - 1.8 * g, x + (3.2 if index == 0 else 1.35) * g)
+                # Tight kerning can leave only one or two good pixel columns.
+                # Check the nearest staff position before trying a small offset.
+                found = None
+                for shift in (0, -0.1, 0.1):
+                    for col in range(round(x), round(limit), max(1, round(g / 17))):
+                        probability, name = self.at(col, y + shift * g)
+                        if probability > 0.995 and name == kind:
+                            found = col
+                            break
+                    if found is not None:
                         break
-                    x += 0.18 * g
-                else:
+                if found is None and not index and kind == "flat":
+                    stop = min(limit, self.staff.left + 4.3 * g)
+                    for col in range(round(x), round(stop)):
+                        p, name = self.at(col, y, trim_clef=True)
+                        if name == kind and p > 0.995:
+                            found = col
+                            break
+                if found is None:
                     break
-        return sum(result) if len(set(result)) == 1 else 0
+                count += 1
+                x = found + 0.78 * g
+            if count:
+                results.append(sign * count)
+        return results[0] if len(results) == 1 else 0
 
     def heads(self, x, a, b):
         g, top = self.g, self.staff.top

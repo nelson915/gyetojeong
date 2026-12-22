@@ -216,6 +216,12 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
         beats = 2 if hollow else .25 if double else .5 if beam or flag else 1
         dot_y = cy-.5*g if abs((cy-top)/g-round((cy-top)/g)) < .1 else cy
         def isolated_dot(dx):
+            # Handwritten fonts can use a broad, slanted augmentation dot.
+            if (detector and density(dx, dot_y, .28, .28) > .78
+                    and density(dx, dot_y, 1., 1.) < .44
+                    and all(density(dx, dot_y+d*g, .46, .16) < .2
+                            and density(dx+d*g, dot_y, .16, .46) < .2 for d in (-.46,.46))):
+                return True
             return (density(dx, dot_y, .24, .24) > .55
                     and density(dx, dot_y, .8, .78) < .38
                     and all(density(dx, dot_y+d*g, .42, .18) < .25
@@ -400,6 +406,15 @@ def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
     return systems
 
 
+def repeated_signature(repeated):
+    """Recover a missed key only from a consistent majority of later staves."""
+    if len(repeated) >= 2:
+        key, votes = Counter(repeated).most_common(1)[0]
+        if key and votes >= 2 and votes * 2 > len(repeated):
+            return key
+    return 0
+
+
 def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=False):
     if (meter != 'auto' and meter not in METERS) or (key is not None and not -7 <= key <= 7):
         raise ValueError('그림 판독의 박자와 조표를 확인하세요.')
@@ -427,6 +442,7 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
     # needs an explicit meter rather than a guess at missing notes.
     layouts = []
     printed = Counter()
+    repeats = []
     neural_rows = None
 
     def read_staff(staff, detector=None, start=None):
@@ -450,9 +466,14 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
             raise ValueError('그림 판독은 한 쪽에 40단까지 지원합니다.')
         detector = Detector(pixels, width, staff)
         start, printed_meter = detector.meter()
+        if key is None and printed_meter:
+            detected = detector.signature(start)
+            if detected:
+                key = detected
+        if key is None and not printed_meter and len(repeats) < 4:
+            # Without time digits an isolated accidental may look like a key.
+            repeats.append(detector.signature(staff.left + 15 * staff.gap))
         if printed_meter:
-            if key is None:
-                key = detector.signature(start)
             printed[printed_meter] += 1
             primary = read_staff(staff, detector, start)
         else:
@@ -473,7 +494,7 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                     if len(choices) == 1:
                         voice_votes[choices[0]] += 1
     if key is None:
-        key = 0
+        key = repeated_signature(repeats)
     if meter == 'auto' and len(printed) == 1:
         meter = next(iter(printed))
     if meter == 'auto' and layouts:

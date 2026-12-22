@@ -61,6 +61,8 @@ def table(summary, previous=None):
         "piano",
         "Bravura",
         "Leland",
+        "MuseJazz",
+        "Petaluma",
         "2/4",
         "3/4",
         "4/4",
@@ -174,11 +176,7 @@ def write_report(root, summary, rows, previous=None):
         "<tr>" + "".join(f"<td>{escape(v)}</td>" for v in row) + "</tr>" for row in body
     )
     c = summary["groups"]["all"]
-    label = (
-        "PNG · 원본 박자와 조표 제공"
-        if summary["guided"]
-        else "자동 판독 · 박자와 조표 추정"
-    )
+    label = "PNG · 원본 박자와 조표 제공" if summary["guided"] else "자동 판독 · 박자와 조표 추정"
     delta = " 괄호는 기준값에서 달라진 퍼센트포인트입니다." if previous else ""
     page = f"""<!doctype html><html lang="ko"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

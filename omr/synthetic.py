@@ -127,10 +127,14 @@ class Engraver:
         self.boxes.append((kind, tuple(v * self.gap for v in (x0, y0, x1, y1))))
 
     def glyph(self, kind, code, x, y):
-        self.page.insert_text(
-            (x * self.gap, y * self.gap), chr(code), fontsize=4 * self.gap, fontname="Music"
-        )
         a, b, c, d = glyph_bounds(self.font, code)
+        # Some SMuFL time digits span almost four spaces on their own.
+        # Keep numerator and denominator separate, including in the labels.
+        scale = 2 / (d - b) if kind == "time_digit" and d - b > 2.15 else 1
+        self.page.insert_text(
+            (x * self.gap, y * self.gap), chr(code), fontsize=4 * scale * self.gap, fontname="Music"
+        )
+        a, b, c, d = (v * scale for v in (a, b, c, d))
         self.box(kind, x + a, y + b, x + c, y + d)
         return c
 
@@ -241,6 +245,8 @@ def engrave(score, font, gap, path):
                     t += n["units"]
                 for group in groups.values():
                     pen.group(group, y, bass)
-        doc.subset_fonts()
+        # Subsetting Petaluma can corrupt its CFF charstrings.
+        if font != "Petaluma":
+            doc.subset_fonts()
         doc.save(path, garbage=4, deflate=True, no_new_id=True)
         return pen.boxes

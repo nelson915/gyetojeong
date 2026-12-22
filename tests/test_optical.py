@@ -10,7 +10,7 @@ import pymupdf
 
 from gyetojeong_file.optical import MODEL, XS, YS, Detector, classify
 from gyetojeong_file.pdf_notes import Staff
-from gyetojeong_file.pdf_pixels import read_page
+from gyetojeong_file.pdf_pixels import read_page, repeated_signature
 from gyetojeong_file.pdf_rhythm import timeline
 
 
@@ -33,6 +33,32 @@ def example(font="Bravura"):
 
 
 class OpticalTests(unittest.TestCase):
+    def test_repeated_key_requires_two_votes_and_a_majority(self):
+        self.assertEqual(repeated_signature([3, 3, 0]), 3)
+        self.assertEqual(repeated_signature([-2, -2]), -2)
+        for votes in ([], [1], [2, 0], [1, 1, -1, -1], [0, 0, 1]):
+            self.assertEqual(repeated_signature(votes), 0)
+
+    @unittest.skipUnless(find_spec("cv2") and find_spec("PIL"), "requirements-scan.txt")
+    def test_jazz_digits_fit_and_share_one_reference(self):
+        from omr.dataset import generate
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            generate(root, [1, 0, 0], 101, jazz=True)
+            records = [json.loads(r) for r in (root / "manifest.jsonl").read_text().splitlines()]
+            self.assertEqual(len(records), 16)
+            self.assertEqual(len({r["melody_id"] for r in records}), 1)
+            clean = [r for r in records if r["kind"] == "clean"]
+            self.assertEqual(
+                {r["font"] for r in clean}, {"MuseJazz", "Petaluma", "Leland", "Bravura"}
+            )
+            for row in clean:
+                boxes = (root / row["labels"]).read_text().splitlines()
+                digits = [list(map(float, b.split())) for b in boxes if b.startswith("2 ")]
+                a, b = digits
+                self.assertLessEqual(a[2] + a[4] / 2, b[2] - b[4] / 2 + 0.001)
+
     def test_packaged_network_and_edge_padding(self):
         model = json.loads(MODEL.read_text())
         self.assertEqual(len(model["layers"][0]["weights"][0]), len(XS) * len(YS))
@@ -44,7 +70,7 @@ class OpticalTests(unittest.TestCase):
 
     @unittest.skipUnless(find_spec("PIL"), "Pillow required for engraving")
     def test_time_signature_key_chord_rest_and_manual_override(self):
-        for font in ("Bravura", "Leland"):
+        for font in ("Bravura", "Leland", "Petaluma", "MuseJazz"):
             pix = example(font)
 
             def read(meter, key, pix=pix):

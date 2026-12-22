@@ -70,13 +70,15 @@ def yolo(boxes, transform, width, height):
         )
 
 
-def generate(root: Path, counts, seed):
+def generate(root: Path, counts, seed, *, jazz=False):
     if root.exists() and any(root.iterdir()):
         raise ValueError("기존 자료를 보존하려면 출력 경로에 새 폴더 이름을 지정하세요.")
     if len(counts) != 3 or min(counts) < 0 or not sum(counts):
         raise ValueError("생성할 곡 수를 확인하세요.")
     root.mkdir(parents=True, exist_ok=True)
+    fonts = FAMILIES + ("MuseJazz", "Petaluma") if jazz else FAMILIES
     config = {
+        "fonts": fonts,
         "version": 1,
         "seed": seed,
         "counts": dict(zip(SPLITS, counts)),
@@ -113,7 +115,7 @@ def generate(root: Path, counts, seed):
                 seen.add(fingerprint)
                 truth = f"truth/{split}/{piece}.json"
                 (root / truth).write_text(json.dumps(score, indent=2) + "\n", encoding="utf-8")
-                for font in FAMILIES:
+                for font in fonts:
                     stem = piece + "-" + font
                     gap = rng.choice((7, 8, 9, 10))
                     pdf = f"pdf/{split}/{stem}.pdf"

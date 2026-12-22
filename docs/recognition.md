@@ -2,6 +2,39 @@
 
 계투정이 PDF와 이미지에서 읽은 선율을 이조 전에 대조합니다. 합성곡의 음높이와 리듬을 먼저 정하고 그 정답으로 악보를 그립니다. 사용자가 올린 파일은 이 자료에 포함되지 않습니다.
 
+## 10단계 · 손글씨풍 악보와 조표
+
+Bravura와 Leland에 [MuseJazz](../omr/fonts/MuseJazz.txt)와 [Petaluma](../omr/fonts/Petaluma.txt)를 추가했습니다. 두 글꼴은 SIL Open Font License 1.1을 따릅니다. 글꼴별로 박자 숫자의 높이가 달라 두 칸을 넘는 글자는 크기를 줄이고 학습용 상자에도 같은 배율을 반영합니다.
+
+웹 판독기는 음자리표와 붙어 있는 첫 플랫을 찾을 때 왼쪽 획을 가린 상태로도 검사합니다. 숫자 박자표 앞에서 조표를 찾지 못하면 다른 단에서 같은 조표가 반복되는지 확인합니다. 사용자가 지정한 조표는 그대로 유지합니다. MuseJazz처럼 넓게 그린 부점도 주변 여백이 확인되면 음 길이에 반영합니다.
+
+### 재현 방법
+
+기본 생성 명령은 기존 두 글꼴만 사용합니다. 네 글꼴을 모두 생성하려면 다음과 같이 실행하세요. 학습용 80곡의 PNG 960장에서 배경을 포함한 예시 297,042개를 얻었습니다. 모델은 48개 은닉 유닛으로 24회 학습했습니다. 검증용 8곡과 시험용 24곡은 학습곡과 겹치지 않습니다.
+
+```sh
+python -m pip install -r requirements-train.txt
+python -m omr generate omr-data/train-set --jazz --train 80 --val 0 --test 0 --seed 915
+python -m omr.train omr-data/train-set omr-data/symbols.json --hidden 48 --epochs 24
+python -m omr generate omr-data/check --jazz --train 0 --val 8 --test 24 --seed 1010
+python -m omr evaluate omr-data/check
+python -m omr evaluate omr-data/check --split test
+```
+
+평가 명령은 저장소에 포함된 `gyetojeong_file/symbols.json`을 사용합니다. 학습 결과로 평가하려면 해당 파일을 교체한 뒤 새 프로세스에서 실행하세요.
+
+같은 검증 파일 128개에 대한 9단계와 10단계의 음표·쉼표 F1 비교입니다. 각 글꼴은 디지털 PDF와 PNG 3종을 포함합니다.
+
+| 글꼴 | 9단계 | 10단계 |
+| --- | ---: | ---: |
+| Bravura | 99.6% | 99.6% |
+| Leland | 99.1% | 99.1% |
+| MuseJazz | 75.9% | 96.9% |
+| Petaluma | 87.7% | 96.7% |
+| 전체 | 90.9% | 98.1% |
+
+합성 악보와 같은 글꼴에서도 실제 촬영본, 서로 겹친 기호, 32분음표와 여러 성부의 판독 결과는 달라질 수 있습니다. 디지털 PDF를 가지고 있다면 원본 그대로 올리세요.
+
 ## 9단계 · 기호 인식 신경망
 
 공개판은 [학습한 가중치](../gyetojeong_file/symbols.json)를 내려받아 브라우저에서 실행합니다. 별도 모델 서버나 추가 Python 패키지 없이 [판독 코드](../gyetojeong_file/optical.py)가 기호를 분류합니다. 마디선과 기둥을 찾고 음 길이를 계산하는 작업은 기존 판독기와 함께 처리합니다.
@@ -29,7 +62,7 @@
 ```sh
 python -m pip install -r requirements-train.txt
 python -m omr generate omr-data
-python -m omr.train omr-data omr-data/symbols.json --seed 915 --epochs 24
+python -m omr.train omr-data omr-data/symbols.json --seed 915 --epochs 24 --hidden 32
 ```
 
 1. 학습 프로그램은 `manifest.jsonl`에서 `train`의 PNG만 읽습니다. 회전한 기호 위치를 보정하고 오선 간격 기준으로 가로 12개, 세로 18개 지점의 명암을 읽습니다. 위치·크기·흐림을 바꾸고 비슷한 주변 획을 배경 예시로 추가합니다.

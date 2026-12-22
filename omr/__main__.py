@@ -14,6 +14,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     make = commands.add_parser("generate", help="정답·PDF·이미지·YOLO 라벨 생성")
     make.add_argument("folder", type=Path)
+    make.add_argument("--jazz", action="store_true", help="MuseJazz와 Petaluma도 생성")
     make.add_argument("--seed", type=int, default=915)
     for name, count in zip(SPLITS, (160, 16, 24)):
         make.add_argument("--" + name, type=int, default=count, help=f"{name} 곡 수")
@@ -25,7 +26,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "generate":
-            generate(args.folder, (args.train, args.val, args.test), args.seed)
+            generate(args.folder, (args.train, args.val, args.test), args.seed, jazz=args.jazz)
             print(args.folder / "manifest.jsonl")
         else:
             old = json.loads(args.compare.read_text(encoding="utf-8")) if args.compare else None
