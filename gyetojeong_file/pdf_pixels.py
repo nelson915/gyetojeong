@@ -121,7 +121,8 @@ def verticals(rows, staff, guitar=False):
             yield (left+right)/2, a, b
 
 
-def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, detector=None, start=None):
+def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, detector=None,
+               start=None, detail=False, paired=False):
     guitar = tablature_below(rows, staff)
     tips = {}
     g, top = staff.gap, staff.top
@@ -154,7 +155,7 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
         return fill-outside+.4*balance
 
     def whole_note(left, right):
-        # Search only an otherwise empty measure. A whole note is a wide
+        # Search the empty portion of the measure. A whole note is a wide
         # oval with white space in its centre, including across a staff line.
         start = round(max(left+.3*g, staff.left+4*g))
         stop = round(right-.3*g)
@@ -171,13 +172,21 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
         return None
 
     max_stem = (16 if guitar else 8.5)*g
+    previous_x = None
     for x, a, b in verticals(stem_rows or rows, staff, guitar):
+        # A final up-stem sixteenth can end less than one space before
+        # the barline. Its head overlaps the left-hand exclusion window.
+        crowded = (previous_x is not None and .42*g < x-previous_x < .9*g
+                   and abs(a-top) < .13*g and abs(b-top-4*g) < .13*g
+                   and density(x-.2*g, top+3.9*g, .2, .3) < .22
+                   and density(x+.55*g, top+.2*g, .7, .32) < .25)
+        previous_x = x
         if detector and x < start:
             continue
         hit = detector.heads(x, a, b) if detector and 2.7*g <= b-a <= max_stem else None
         if x < staff.left+3.3*g or (x < staff.left+6.25*g and abs(a-top) < .25*g and abs(b-top-4*g) < .25*g):
             continue
-        if not hit and (top-.65*g < a < top+.2*g and b >= top+3.8*g
+        if crowded or not hit and (top-.65*g < a < top+.2*g and b >= top+3.8*g
                 and ((not guitar and b > top+7*g) or (b < top+4.2*g and
                      max(density(x-.55*g, top+3.8*g, .7, .32),
                          density(x+.55*g, top+.2*g, .7, .32),
@@ -222,6 +231,12 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
                         cy = y
             # Antialiasing can darken the opening in a low-resolution half note.
             hollow = density(cx, cy, .44, .38) < .6
+        if (detail and paired and side == -1 and not hollow
+                and density(cx, cy-.78*g, .58, .28) > .7
+                and density(cx, cy-1.24*g, .55, .28) < .25
+                and density(cx+.82*g, cy, .38, .38) > .7):
+            # A second voice can touch the right edge of the upper head.
+            cy -= .5*g
         # A connecting beam continues to one side beyond the stem.
         beam = any(density(x+d*.55*g, tip-side*.22*g, .72, .36) > .58
                    for d in (-1, 1))
@@ -236,9 +251,32 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
             all(density(x+d*dx*g, tip-side*dy*g, .36, .28) > .65
                 for dx in distances for dy in (.24, 1.0))
             for d in (-1, 1))
+        if detail and not hollow and not double:
+            # Probe both stripes close to the stem. A partial beam may
+            # stop before the next note, or slope through a staff line.
+            def paired_strokes(direction, dx):
+                col = round(x+direction*dx*g)
+                if not 0 <= col < len(rows[0]):
+                    return False
+                strip = bytes(rows[tip-side*j][col] for j in range(round(2.2*g)))
+                runs = [run for run in RUN.finditer(strip) if len(run[0]) >= .3*g]
+                if len(runs) < 2:
+                    return False
+                first, second = runs[:2]
+                return (first.start() < .8*g and first.end() <= 1.2*g
+                        and .55*g < second.start()-first.start() < 1.1*g
+                        and .08*g < second.start()-first.end() < .6*g)
+            double = any(all(paired_strokes(d, dx) for dx in (.28, .42)) for d in (-1, 1))
+
         beats = 2 if hollow else .25 if double else .5 if beam or flag else 1
         dot_y = cy-.5*g if abs((cy-top)/g-round((cy-top)/g)) < .1 else cy
+
         def isolated_dot(dx):
+            # The two vertically aligned dots before a repeat barline
+            # must not lengthen the preceding note.
+            if (detail and dx > staff.right-2.3*g
+                    and all(density(dx, top+dy*g, .24, .24) > .5 for dy in (1.5, 2.5))):
+                return False
             # Handwritten fonts can use a broad, slanted augmentation dot.
             if (detector and density(dx, dot_y, .28, .28) > .78
                     and density(dx, dot_y, 1., 1.) < .44
@@ -250,7 +288,8 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
                     and all(density(dx, dot_y+d*g, .42, .18) < .25
                             and density(dx+d*g, dot_y, .18, .42) < .25 for d in (-.36, .36)))
 
-        if any(isolated_dot(cx+d*g) for d in (.95, 1.1, 1.25, 1.4, 1.55, 1.7, 1.85)):
+        reach = 285 if detail and hollow else 185
+        if any(isolated_dot(cx+d*g/100) for d in range(95, reach+1, 15)):
             beats *= 1.5
         # Stacked heads can form a second vertical along the opposite rim.
         mark = (cx-.6*g, cy, beats)
@@ -265,10 +304,24 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
             notes.append(mark)
     bars.append(staff.right)
     for left, right in zip(bars, bars[1:]):
-        if not any(left <= n[0] < right for n in notes):
+        inside = [n for n in notes if left <= n[0] < right]
+        if not inside:
             whole = whole_note(left, right)
             if whole:
                 notes.append(whole)
+        elif (detail and paired and directions and sum(n[2] for n in inside) == 2
+              and all(directions.get(n) == 'down' for n in inside)):
+            # A displaced half rest below the staff belongs to the lower
+            # voice. Require the whole note above it and a full lower part.
+            whole = whole_note(left, inside[0][0]-g)
+            if whole and whole[1] <= min(n[1] for n in inside):
+                center = whole[0]+.8*g
+                rest_y = top+4.72*g
+                if (density(center, rest_y, 1., .38) > .88
+                        and all(density(center+d*1.15*g, rest_y, .24, .35) < .25 for d in (-1, 1))
+                        and density(center, rest_y-.53*g, 1., .2) < .25):
+                    notes = [n for n in notes if not left <= n[0] < right]
+                    notes.append(whole)
     notes.sort()
     # A short secondary beam beside a dotted eighth often extends less
     # than one staff space. Require both a common beam and a distinct hook.
@@ -301,12 +354,15 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
     return bars, notes
 
 
-def read_symbols(rows, staff, marks):
+def read_symbols(rows, staff, marks, detail=False):
     """Project ink between staff lines to isolate rests and accidentals."""
     g, top = staff.gap, staff.top
     left, right = round(staff.left+3.3*g), round(staff.right)
     band = [y for y in range(max(0, round(top-3*g)), min(len(rows), round(top+7*g)))
             if min(abs(y-top-i*g) for i in range(5)) > .13*g]
+    if detail:
+        # Ignore chord labels and lyrics aligned vertically with rests.
+        band = [y for y in band if top < y < top+4*g]
     projection = 0
     for y in band:
         projection |= int.from_bytes(rows[y][left:right], 'little')
@@ -373,6 +429,18 @@ def read_symbols(rows, staff, marks):
                 rests.append((x, y, .5))
             elif 2.35 <= h <= 3.1 and abs(center-2.6) < .28 and w >= 1.05:
                 rests.append((x, y, .25))
+    if detail:
+        for i, (x, y, length) in enumerate(rests):
+            if length not in (1, .5):
+                continue
+            for a, b in spans:
+                if not .23*g <= b-a <= .55*g or not .7*g < left+(a+b)/2-x < 1.6*g:
+                    continue
+                ink = [j for j in band if 1 in rows[j][left+a:left+b]]
+                if (.22*g < ink[-1]-ink[0]+1 < .57*g and
+                        abs((ink[0]+ink[-1])/2-top-1.5*g) < .2*g):
+                    rests[i] = x, y, length*1.5
+                    break
     return rests, signs
 
 
@@ -586,13 +654,22 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
         # On later systems a time signature is usually absent. Preserve
         # complete bars and use the other reader for unresolved bars only.
         passes = (None, 'other', 155, 185, 135, 208) if repaired else (None, 'other', 135, 208)
+        passes += ('detail',)
         for left, right in zip(bounds, bounds[1:]):
             bar = dict(number=first, left=left/scale, right=right/scale, review=False)
             for threshold in passes:
                 candidates, silence, accidentals, stems = marks, symbols, signs, directions
                 if threshold is not None:
                     if threshold not in retries:
-                        if threshold == 'other':
+                        if threshold == 'detail':
+                            directions_at_level = {}
+                            limits, found = read_marks(rows, staff, stem_rows, repaired,
+                                                       directions_at_level, detail=True, paired=paired)
+                            # Include discarded lower-voice heads so their ink cannot become rests.
+                            extra, _ = read_symbols(rows, staff, [*found, *directions_at_level], detail=True)
+                            proposal = (exclude_sign_stems(found, signs, staff.gap), extra,
+                                        signs, directions_at_level)
+                        elif threshold == 'other':
                             alternate = None if printed_meter else Detector(pixels, width, staff)
                             limits, *proposal = read_staff(staff, alternate, start)
                         else:
