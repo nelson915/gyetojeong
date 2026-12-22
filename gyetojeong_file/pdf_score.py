@@ -231,6 +231,9 @@ def assemble(path, systems, make_source, instrument, shift, title, pdf=False, dr
     missing = [str(b['number']) for b in bars if 'unread' in b]
     if missing:
         source['missing'] = missing
+    if any(s.get('guitar') for s in systems):
+        source['notice'] = ('Guitar Pro 오선의 기보음에서 화음의 가장 높은 음을 선택했어요. '
+                            '뮤트는 쉼표로 처리했어요. 변박과 추정 리듬을 원본과 대조하세요.')
     if any(s.get('bitmap') for s in systems):
         source['notice'] = '그림으로 저장된 음표와 오선의 위치를 함께 읽었어요. 율명을 눌러 원본과 대조하세요.'
     if systems[0].get('fallback') or systems[0].get('inferred_key') or systems[0].get('inferred_meter'):

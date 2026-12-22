@@ -188,9 +188,27 @@ def read_system(system, drawings, glyphs, words=()):
                                   measure=bar["number"], kind="rest",
                                   beats=capacity(bar.get("meter", system["meter"])) if c == "∑" else RESTS[c]))
                 break
+    if system.get("guitar"):
+        # Cross heads are muted strums. Keep the shared stem duration
+        # as one silence, never as the pitch of a fretted note.
+        for x, y, c in sorted(marks):
+            if c != "mute" or any(abs(x-r["x"]) < .4*g for r in rests):
+                continue
+            bar = next((b for b in system["measures"] if b["left"] <= x < b["right"]), None)
+            if bar:
+                group = [v for u, v, k in marks if k == "mute" and abs(u-x) < .4*g]
+                length = next((d for v in group if (d := read_length(
+                    dict(x=x, y=v, symbol="œ"), stems, beams, marks, g))), None)
+                rests.append(dict(x=x, y=y, measure=bar["number"], kind="rest",
+                                  beats=length, symbol="mute", estimated=True))
+        dots = [d["rect"] for d in drawings if d["type"] == "f"
+                and .34*g < d["rect"].width < .5*g and .34*g < d["rect"].height < .5*g]
     system["rests"] = rests
     for n in system["notes"]:
         n.update(kind="note", beats=read_length(n, stems, beams, marks, g))
+        if system.get("guitar") and n["beats"] and any(
+                1.4*g < r.x0-n["x"] < 2.3*g and abs(r.y1-n["y"]) < .55*g for r in dots):
+            n["beats"] *= 1.5
     align_seconds(system["notes"], stems, g)
     system["notes"] = highest_notes(system["notes"], g)
     for bar in system["measures"]:

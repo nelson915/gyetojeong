@@ -88,7 +88,8 @@ def recover_music_fonts(spans, staves=()):
 
 
 def music_span(span):
-    return family(span['font']) in LEGACY or any(
+    name = family(span['font'])
+    return name == 'guitarpro5' or name in LEGACY or any(
         ord(c['c']) in SMUFL or c['c'] in UNICODE for c in span['chars'])
 
 

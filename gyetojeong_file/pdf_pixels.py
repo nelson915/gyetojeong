@@ -57,32 +57,51 @@ def melody_staves(rows, mode, repaired=False):
             raise RecognitionError('피아노 위·아래 오선이 모두 보이도록 하거나 자동 선택을 사용하세요.')
         yield from ((staff, True) for staff in found[::2])
         return
+
+    def connected(upper, lower):
+        g = upper.gap
+        if abs(lower.gap-g) > .15*g:
+            return False
+        between = rows[round(upper.top+4.2*g):round(lower.top-.2*g)]
+        if not between:
+            return False
+        # A broken horizontal line can shorten the detected staff. Use
+        # the outer margin of the pair, never an interior bar line.
+        for edge in (min(upper.left, lower.left), max(upper.right, lower.right)):
+            for x in range(max(0, edge-round(g)), min(len(rows[0]), edge+round(g))):
+                if sum(row[x] for row in between) >= .9*len(between):
+                    return True
+        return False
+
     i = 0
     while i < len(found):
-        staff = found[i]
+        first = i
         i += 1
-        if mode != 'auto' or i == len(found):
-            yield staff, False
-            continue
-        # Piano staves share a left connector through the intervening space.
-        lower = found[i]
-        g = staff.gap
-        if abs(lower.left-staff.left) > g or abs(lower.gap-g) > .15*g:
-            yield staff, False
-            continue
-        between = rows[round(staff.top+4.2*g):round(lower.top-.2*g)]
-        if between and any(sum(row[x] for row in between) >= .9*len(between)
-                           for x in range(max(0, staff.left-round(g)), staff.left+round(g))):
+        # A vocal line and the two piano staves form one connected system.
+        while mode == 'auto' and i < len(found) and connected(found[i-1], found[i]):
             i += 1
-            yield staff, True
-        else:
-            yield staff, False
+        yield found[first], i-first > 1
 
 
-def verticals(rows, staff):
+def tablature_below(rows, staff):
+    """Six wider-spaced strings below a conventional five-line guitar staff."""
+    g = staff.gap
+    lines = []
+    for y in range(round(staff.top+6*g), min(len(rows), round(staff.top+30*g))):
+        if rows[y].count(1) > .5 * len(rows[y]):
+            if not lines or y-lines[-1] > .5*g:
+                lines.append(y)
+            if len(lines) == 6:
+                step = (y-lines[0])/5
+                return 1.25*g < step < 2*g and all(
+                    abs(pos-lines[0]-i*step) < .18*g for i, pos in enumerate(lines))
+    return False
+
+
+def verticals(rows, staff, guitar=False):
     g, top = staff.gap, staff.top
     y0 = max(0, round(top-6*g))
-    strip = rows[y0:round(top+10*g)]
+    strip = rows[y0:round(top+(16 if guitar else 10)*g)]
     width = len(rows[0])
     data = b''.join(strip)
     groups = []
@@ -103,6 +122,7 @@ def verticals(rows, staff):
 
 
 def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, detector=None, start=None):
+    guitar = tablature_below(rows, staff)
     tips = {}
     g, top = staff.gap, staff.top
     bars, notes = [staff.left], []
@@ -150,21 +170,22 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
                     return x-.8*g, y, 4
         return None
 
-    for x, a, b in verticals(stem_rows or rows, staff):
+    max_stem = (16 if guitar else 8.5)*g
+    for x, a, b in verticals(stem_rows or rows, staff, guitar):
         if detector and x < start:
             continue
-        hit = detector.heads(x, a, b) if detector and 2.7*g <= b-a <= 8.5*g else None
+        hit = detector.heads(x, a, b) if detector and 2.7*g <= b-a <= max_stem else None
         if x < staff.left+3.3*g or (x < staff.left+6.25*g and abs(a-top) < .25*g and abs(b-top-4*g) < .25*g):
             continue
         if not hit and (top-.65*g < a < top+.2*g and b >= top+3.8*g
-                and (b > top+7*g or (b < top+4.2*g and
+                and ((not guitar and b > top+7*g) or (b < top+4.2*g and
                      max(density(x-.55*g, top+3.8*g, .7, .32),
                          density(x+.55*g, top+.2*g, .7, .32),
                          density(x+.55*g, a, .7, .5) if a < top-.2*g else 0) < .58))):
-            if bars[-1]+g < x < staff.right-g:
+            if bars[-1]+g < x < staff.right-1.5*g:
                 bars.append(x)
             continue
-        if not 2.7*g <= b-a <= 8.5*g:
+        if not 2.7*g <= b-a <= max_stem:
             continue
         if detector:
             if not hit:
@@ -175,6 +196,8 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
             # A rising stem ends on the right of a head, a falling one on the left.
             choices = []
             for side, end, tip in ((-1, b, a), (1, a, b)):
+                if guitar and side == -1 and b > top+7*g:
+                    continue
                 center = x+side*.58*g
                 for offset in ((-.65, -.35, 0, .35, .65) if repaired else (-.35, 0, .35)):
                     y = top+round(((end-top)/g+offset)*2)*g/2
@@ -231,7 +254,7 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
             beats *= 1.5
         # Stacked heads can form a second vertical along the opposite rim.
         mark = (cx-.6*g, cy, beats)
-        if detector and beam:
+        if beam:
             tips[mark] = (x, tip, side)
         if directions is not None:
             directions[mark] = 'up' if side == -1 else 'down'
@@ -247,6 +270,32 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
             if whole:
                 notes.append(whole)
     notes.sort()
+    # A short secondary beam beside a dotted eighth often extends less
+    # than one staff space. Require both a common beam and a distinct hook.
+    for i, note in enumerate(notes):
+        if note[2] != .5 or note not in tips:
+            continue
+        x, tip, side = tips[note]
+        for d in (-1, 1):
+            if not 0 <= i+d < len(notes):
+                continue
+            other = notes[i+d]
+            if other[2] != .75 or other not in tips:
+                continue
+            end, height, direction = tips[other]
+            if (side != direction or abs(height-tip) > g or abs(end-x) < 1.5*g
+                    or any(min(end,x) < b < max(end,x) for b in bars)):
+                continue
+            def stripe(dx, dy):
+                ratio = dx*g/abs(end-x)
+                return density(x+d*dx*g, tip+(height-tip)*ratio-side*dy*g, .2, .22)
+            if (all(stripe(dx, .24) > .65 for dx in (.4, .95))
+                    and all(stripe(dx, 1.) > .65 for dx in (.25, .48))
+                    and stripe(.4, .63) < .4 and stripe(1.05, 1.) < .35):
+                notes[i] = (*note[:2], .25)
+                if directions is not None:
+                    directions[notes[i]] = directions[note]
+                break
     if detector:
         detector.triplets(notes, tips, bars, directions)
     return bars, notes
@@ -404,6 +453,21 @@ def read_page(pixels, width, scale, page, first, meter, key, mode="auto"):
                 reference, width, round(staff['left']*scale), round((top-5*gap)*scale),
                 round(staff['right']*scale), round((top+9*gap)*scale))
     return systems
+
+
+def repeated_pickup(bounds, marks, rests, gap, target):
+    """Confirm a short opening by matching the end of the next complete bar."""
+    if len(bounds) < 3:
+        return False
+    timeline = sorted([(x, round(y*2/gap), beats) for x,y,beats in marks]
+                      + [(x, None, beats) for x,_,beats in rests])
+    first, second = [[(y, b) for x, y, b in timeline if left <= x < right]
+                     for left, right in zip(bounds[:2], bounds[1:3])]
+    return (len(first) >= 3 and first[0][0] is None and len(second) > len(first)
+            and sum(y is not None for y, _ in first) >= 2
+            and all(b for _, b in first+second)
+            and sum(b for _, b in first) <= target/2
+            and sum(b for _, b in second) == target and second[-len(first):] == first)
 
 
 def repeated_signature(repeated):
@@ -576,7 +640,13 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                         for event in events:
                             event['draft_review'] = '반주와 구분해 위 성부를 선택했어요. 원본과 대조하세요.'
                 check_measure(bar, sorted(events + bar_rests, key=lambda e: e['x']), meter)
-                if bar['rhythm'] == 'ok':
+                if (page == number == first == 1 and threshold is None
+                        and bar['rhythm'] == 'mismatch' and total < capacity(meter)
+                        and repeated_pickup(bounds, marks, symbols, staff.gap, capacity(meter))):
+                    bar['rhythm'] = 'pickup'
+                    for event in events + bar_rests:
+                        event['draft_review'] = '다음 마디와 같은 선율로 시작해 못갖춘마디로 읽었어요. 원본과 대조하세요.'
+                if bar['rhythm'] in ('ok', 'pickup'):
                     rests.extend(bar_rests)
                     used_signs.extend(s for s in accidentals if left <= s[0] < right)
                     if threshold is not None:

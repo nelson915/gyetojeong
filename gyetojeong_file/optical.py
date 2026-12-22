@@ -227,7 +227,7 @@ class Detector:
                 continue
             if any(
                 p > 0.97 and k == "triplet"
-                for p, k in (self.at((xa + xb) / 2, y + d * h * g) for h in (1.1, 1.0, 1.25))
+                for p, k in (self.at((xa + xb) / 2, y + d * h * g) for h in (1.1, 1.0, 1.25, 1.3, 1.35))
             ):
                 for j, n in enumerate(group, i - 1):
                     notes[j] = (n[0], n[1], 1 / 3)

@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 
-from gyetojeong_file.pdf_symbols import recover_music_fonts, symbols_from_spans
+from gyetojeong_file.pdf_symbols import family, recover_music_fonts, symbols_from_spans
 from gyetojeong_file.pdf_rhythm import connect, tied, read_system, save_workbook, timeline
 
 
@@ -276,6 +276,37 @@ class RecognitionError(ValueError):
     """A different reader may recover missing notation."""
 
 
+def guitar_pro_symbols(spans, staves, drawings):
+    """Guitar Pro 5 prints the treble clef only once, then repeats the TAB pair."""
+    chars = [ch for span in spans if family(span["font"]) == "guitarpro5"
+             for ch in span["chars"]]
+    if not any(c["c"] in ("A", "B", "=") for c in chars) or not staves or len(staves) % 2:
+        return
+    pairs = list(zip(staves[::2], staves[1::2]))
+    if not all(not upper.accompaniment and tab.accompaniment and
+               1.25 < tab.gap/upper.gap < 2 for upper, tab in pairs):
+        return
+    mapping = {"A": "˙", "B": "œ", "D": "#", "G": "n", "=": "w"}
+    for staff, _ in pairs:
+        g = staff.gap
+        yield staff.left, staff.top+3*g, "&"
+        for drawing in drawings:
+            r = drawing['rect']
+            if (drawing['type'] == 'f' and 1 < r.width/g < 1.25
+                    and .4 < r.height/g < .6 and abs(r.y1-staff.top-2*g) < .1*g):
+                yield r.x0, r.y1, "∑"
+        for char in chars:
+            x, y = char["origin"]
+            c = char["c"]
+            step = round(2*(y-staff.top)/g)
+            if not -11 <= step <= 15:
+                continue
+            if c == "C":
+                yield x, staff.top+step*g/2, "mute"
+            if c in mapping or c in "2346":
+                yield x, staff.top+step*g/2, mapping.get(c, c)
+
+
 def extract_pages(pages, on_system=None):
     systems = []
     meter = None
@@ -293,6 +324,9 @@ def extract_pages(pages, on_system=None):
                           and len(d['items']) >= 6 and d['rect'].width > d['rect'].height)
         glyphs = list(symbols_from_spans(spans))
         staves = list(detect_staves(rects, width, glyphs))
+        guitar = list(guitar_pro_symbols(spans, staves, drawings))
+        if guitar:
+            glyphs = guitar
         rects += list(split_barlines(staves, rects))
         paired = {a for a, b in zip(staves, staves[1:]) if b.accompaniment}
         melody = [s for s in staves if not s.accompaniment]
@@ -310,6 +344,8 @@ def extract_pages(pages, on_system=None):
                     f"{page_number}쪽 {number}단에서 음자리표를 읽지 못했습니다. "
                     "오선 왼쪽이 잘렸는지 확인하거나 그림 판독에서 원본 박자와 조표를 선택하세요.")
             key, meter, end = header(staff, glyphs, meter, clefs[0][1], clefs[0][0] if bitmap else None)
+            if guitar:
+                meter = meter_at(staff, glyphs, staff.left) or meter
             bounds = boundaries(staff, rects, end, glyphs)
             # A courtesy time signature at the right edge belongs to the next system.
             if (len(bounds) > 2 and bounds[-1]-bounds[-2] < 4*staff.gap
@@ -344,6 +380,8 @@ def extract_pages(pages, on_system=None):
             next_bar += len(measures)
             systems.append(dict(page=page_number, system=number, staff=asdict(staff), paired=staff in paired,
                                 key=key, meter=initial_meter, measures=measures, notes=notes))
+            if guitar:
+                systems[-1]['guitar'] = True
             if bitmap:
                 systems[-1]['bitmap'] = True
             read_system(systems[-1], drawings, glyphs, words)
