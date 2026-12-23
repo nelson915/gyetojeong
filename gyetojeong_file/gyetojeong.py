@@ -216,7 +216,8 @@ def render(events, title, instrument, shift, pickup=0, source=None, meter="4/4")
     license_text = (folder / "FONT-LICENSE.txt").read_text(encoding="utf8")
     template = template.replace("@FONT@", font).replace("@LICENSE@", license_text)
     template = template.replace("@COLUMN@", str(column)).replace("@BAR@", str(METERS[meter]))
-    state = dict(meter=meter, column=column, ornaments=ORNAMENTS, lowest={name: base-5 for name, base in BASE.items()},
+    state = dict(workspace={"mode": "auto", "bar": None}, meter=meter, column=column,
+                 ornaments=ORNAMENTS, lowest={name: base-5 for name, base in BASE.items()},
                  events=[asdict(e) for e in events], labels=labels, pickup=beat_units(pickup)/24,
                  instrument=instrument, shift=shift, source=source,
                  total=sum(e.ticks for e in events))
@@ -224,6 +225,7 @@ def render(events, title, instrument, shift, pickup=0, source=None, meter="4/4")
     payload = json.dumps(state, ensure_ascii=False).replace("<", r"\u003c")
     template = template.replace("@FINGERING@", (folder / "fingering.js").read_text(encoding="utf8"))
     template = template.replace("@PRACTICE@", (folder / "practice.js").read_text(encoding="utf8"))
+    template = template.replace("@WORKSPACE@", (folder / "workspace.js").read_text(encoding="utf8"))
     template = template.replace("@CORRECTIONS@", (folder / "corrections.js").read_text(encoding="utf8"))
     return (template.replace("@TABLES@", json.dumps(tables, ensure_ascii=False))
             .replace("@STATE@", payload)

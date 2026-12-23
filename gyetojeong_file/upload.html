@@ -138,6 +138,11 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
 </section>
 <section>
 <h2><span>02</span>연주 설정</h2>
+<div class="caption" id="modeLabel">작업 모드</div>
+<div class="instruments" role="radiogroup" aria-labelledby="modeLabel" aria-describedby="modeHelp">
+<label><input type="radio" name="workflow" value="auto" checked>자동 변환</label>
+<label><input type="radio" name="workflow" value="manual">수동 편집</label></div>
+<p id="modeHelp" aria-live="polite" style="margin:8px 0 16px;font-size:13px"></p>
 <div class="caption">대금 종류</div>
 <div class="instruments">
 <label><input type="radio" name="flute" value="정악" checked>정악대금 <small>임종 B♭</small></label>
@@ -152,7 +157,7 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
 <div class="row"><label>곡 제목<input name="title" placeholder="파일 이름 사용"></label><label id="part">파트 ID<input name="part" placeholder="첫 파트"></label></div>
 <label id="voice">성부 선택<input name="voice" list="voices" placeholder="자동 또는 성부 번호"><datalist id="voices"><option value="auto">자동</option><option value="highest">최고음</option></datalist></label>
 </details>
-<button id="submit" type="submit">정간보 만들기 <svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
+<button id="submit" type="submit"><span id="actionLabel">정간보 만들기</span> <svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
 <div id="status" role="status"></div>
 </section>
 </form>
@@ -186,6 +191,13 @@ $('#how').onclick=()=>$('dialog').showModal();
 $('dialog button').onclick=()=>$('dialog').close();
 $('#minus').onclick=()=>fields.shift.stepDown();
 $('#plus').onclick=()=>fields.shift.stepUp();
+function showWorkflow(){
+  const manual=fields.workflow.value==='manual';
+  $('#modeHelp').textContent=manual?'자동 인식 후 마디별로 음높이와 길이를 고쳐요.':'정간보를 바로 만들어요. 나중에 수동 편집으로 전환할 수 있어요.';
+  $('#actionLabel').textContent=manual?'인식 후 편집하기':'정간보 만들기';
+}
+for(const radio of fields.workflow) radio.onchange=showWorkflow;
+showWorkflow();
 function update(){
   const pdf=/\.pdf$/i.test(file.files[0]?.name);
   const image=standalone&&/\.(png|webp|jpe?g)$/i.test(file.files[0]?.name);
@@ -252,6 +264,7 @@ async function openScore(score,options){
   const ext='.'+score.name.split('.').pop().toLowerCase();
   if(!file.accept.split(',').includes(ext)) throw Error('지원 형식을 확인해 주세요. '+$('#formats').textContent);
   if(!score.size||score.size>maxSize*1024**2) throw Error(maxSize+'MB 이하의 비어 있지 않은 악보를 선택하세요.');
+  const workflow=fields.workflow.value;
   options.ext=ext;
   options.title=options.title||score.name.replace(/\.[^.]+$/,'');
   if(standalone){
@@ -271,6 +284,7 @@ async function openScore(score,options){
     history.pushState({},'', '#score');
     const frame=document.createElement('iframe');
     frame.title='정간보 편집기';
+    frame.dataset.workflow=workflow;
     if(correctionKey) frame.dataset.correctionKey=correctionKey;
     frame.srcdoc=new TextDecoder().decode(bytes);
     document.body.append(frame);
@@ -278,7 +292,7 @@ async function openScore(score,options){
   }else{
     const response=await fetch('/convert?'+new URLSearchParams(options),{method:'POST',headers:{'X-Score':'1'},body:score});
     if(!response.ok) throw Error(await response.text());
-    location.assign(URL.createObjectURL(await response.blob()));
+    location.assign(URL.createObjectURL(await response.blob())+(workflow==='manual'?'#manual':''));
   }
 }
 async function start(example){

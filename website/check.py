@@ -133,18 +133,31 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     assert [(e['pitch'], e['ticks']) for e in state['events']] == [(None, 4)] + [(66, 4)]*3
     editor.locator('#home').click()
     page.wait_for_selector('iframe', state='detached')
+    page.check('[name=workflow][value=manual]')
+    assert page.inner_text('#actionLabel') == '인식 후 편집하기'
     partial = outline_score(False)
     page.set_input_files('#file', dict(name='partial.pdf', mimeType='application/pdf', buffer=partial))
     page.click('#submit')
     page.wait_for_function("document.querySelector('#submit').disabled === false")
     assert not page.inner_text('#status'), page.inner_text('#status')
     assert editor.locator('[data-missing]').count() == 1
-    editor.locator('#reviewNext').click()
+    assert editor.locator('#workspace').is_visible()
+    assert editor.locator('#workflow').input_value() == 'manual'
+    assert editor.locator('#staffStrip').is_visible()
+    assert editor.locator('#eventList .missing').count() == 1
+    editor.locator('#eventList .missing').click()
     assert '5.5박' in editor.locator('#reason').inner_text()
     editor.locator('#pitch').select_option('67')
     editor.locator('#beats').fill('1')
     editor.locator('#apply').click()
     assert editor.locator('span[data-index]').count() == 6
+    assert editor.locator('#eventList .checked').count() == 1
+    assert editor.locator('#eventList .missing').count() == 1
+    editor.locator('#autoView').click()
+    assert editor.locator('#workspace').is_hidden()
+    assert editor.locator('span[data-index]').count() == 6
+    editor.locator('#workflow').select_option('manual')
+    assert editor.locator('#eventList .checked').count() == 1
     editor.locator('[data-missing]').click()
     assert editor.locator('#beats').input_value() == '3'
     editor.locator('#cancel').click()
@@ -193,6 +206,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     editor.locator('#closeFix').click()
     editor.locator('#home').click()
     page.wait_for_selector('iframe', state='detached')
+    page.check('[name=workflow][value=auto]')
     page.set_input_files('#file', dict(name='renamed.pdf', mimeType='application/pdf', buffer=partial))
     page.click('#submit')
     editor.locator('#suggestions').click()

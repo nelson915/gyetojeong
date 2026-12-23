@@ -32,7 +32,7 @@ with ZipFile(OUT / "engine.zip", "w", ZIP_DEFLATED) as bundle:
     for name in ("browser_pdf.py", "pdf_pixels.py", "optical.py", "symbols.json", "pdf_bitmaps.py", "scan_cleanup.py", "pdf_symbols.py", "pdf_notes.py", "pdf_draft.py", "pdf_rhythm.py", "pdf_score.py",
                  "web.py", "gyetojeong.py", "musicxml.py", "repeats.py", "hwpx_export.py",
                  "blank.hwpx", "BLANK-LICENSE.txt", "FONT-LICENSE.txt", "score.html",
-                 "practice.js", "corrections.js", "fingering.js", "yul.otf"):
+                 "practice.js", "workspace.js", "corrections.js", "fingering.js", "yul.otf"):
         bundle.write(APP / name, "gyetojeong_file/" + name)
     for pattern in ("openpyxl-*.whl", "et_xmlfile-*.whl"):
         with ZipFile(next(RUNTIME.glob(pattern))) as wheel:
