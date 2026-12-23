@@ -145,6 +145,29 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     assert editor.locator('#workflow').input_value() == 'manual'
     assert editor.locator('#staffStrip').is_visible()
     assert editor.locator('#eventList .missing').count() == 1
+    # Fill an unread bar from the staff, then undo back to exactly one placeholder.
+    def write_at(tool, units, x):
+        editor.locator(f'[data-tool={tool}]').click()
+        editor.locator('#writeLength').select_option(str(units))
+        area = editor.locator('.writeArea')
+        size = area.bounding_box()
+        area.click(position={'x': size['width']*x, 'y': size['height']*8/14})
+
+    write_at('note', 24, .22)
+    assert '3박' in editor.locator('#eventList .missing').inner_text()
+    assert editor.locator('#stripPins .added').count() == 1
+    write_at('rest', 96, .12)
+    assert '남은 3박' in editor.locator('#toolHint').inner_text()
+    write_at('rest', 72, .12)
+    assert not editor.locator('#eventList .missing').count()
+    assert '쉼표' in editor.locator('#eventList button').first.inner_text()
+    editor.locator('[data-tool=delete]').click()
+    editor.locator('#stripPins .restPin').click()
+    assert '3박 부족' in editor.locator('#barDelta').inner_text()
+    for _ in range(3):
+        editor.locator('#undo').click()
+    assert editor.locator('#eventList button').count() == 1
+    assert '4박' in editor.locator('#eventList .missing').inner_text()
     editor.locator('#eventList .missing').click()
     assert '5.5박' in editor.locator('#reason').inner_text()
     editor.locator('#pitch').select_option('67')

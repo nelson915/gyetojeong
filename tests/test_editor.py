@@ -148,3 +148,56 @@ class EditorTests(unittest.TestCase):
             page.click('#undo')
             self.assertIn('2개', page.inner_text('#suggestions'))
             browser.close()
+
+    def test_staff_entry_and_playback_range(self):
+        from gyetojeong_file.web import preview
+        from tests.test_pdf_pixels import score
+
+        with sync_playwright() as driver, tempfile.TemporaryDirectory() as temp:
+            chrome = shutil.which('chromium') or driver.chromium.executable_path
+            if not Path(chrome).exists():
+                self.skipTest('Chromium이 필요합니다.')
+            browser = driver.chromium.launch(executable_path=chrome)
+            page = browser.new_page(viewport={'width': 390, 'height': 844}, has_touch=True)
+            page.set_default_timeout(5000)
+            path = Path(temp) / 'score.pdf'
+            path.write_bytes(score(raster=True))
+            page.set_content(preview(path, dict(pdfDraft='auto')).decode())
+            page.select_option('#workflow', 'manual')
+
+            def second_bar():
+                page.fill('#fromBar', '2')
+                page.fill('#toBar', '2')
+                with page.expect_download() as download:
+                    page.click('#midi')
+                return download.value.path().read_bytes()
+
+            before = second_bar()
+            page.tap('[data-tool=note]')
+            page.select_option('#writeLength', '12')
+            area = page.locator('.writeArea')
+            size = area.bounding_box()
+            area.tap(position={'x': size['width']*.22, 'y': size['height']*8/14})
+            self.assertEqual(page.locator('#eventList button').count(), 3)
+            self.assertIn('0.5박 많음', page.inner_text('#barDelta'))
+            self.assertEqual(second_bar(), before)
+            with page.expect_download() as saved:
+                page.click('#save')
+            other = browser.new_page()
+            other.set_content(saved.value.path().read_text())
+            self.assertEqual(other.locator('.notePin.added').count(), 1)
+            self.assertEqual(other.get_attribute('[data-tool=select]', 'aria-pressed'), 'true')
+            other.click('[data-tool=delete]')
+            other.click('.notePin.added')
+            self.assertEqual(other.locator('#eventList button').count(), 2)
+            self.assertFalse(other.locator('#barDelta').count())
+            other.click('#undo')
+            self.assertEqual(other.locator('.notePin.added').count(), 1)
+            page.click('#undo')
+            page.tap('[data-tool=delete]')
+            page.locator('#eventList button').first.tap()
+            page.tap('[data-tool=delete]')
+            page.locator('#eventList button').first.tap()
+            self.assertIn('쉼표', page.inner_text('#eventList'))
+            self.assertEqual(page.locator('#measureList option').count(), 2)
+            browser.close()

@@ -183,16 +183,17 @@ def source_points(images, positions, locations, systems=()):
             points[-1].extend([step, bottom, alter])
     source = dict(images=images, points=points, staves=staves)
     for system in systems:
+        key = f"{system['page']}-{system['system']}"
+        staff = staves[key]
+        left, width = positions[key][:2]
+        staff['bars'] = {}
         for bar in system["measures"]:
-            if "unread" not in bar:
-                continue
-            key = f"{system['page']}-{system['system']}"
-            left, width, _, *vertical = positions[key]
-            # Browser and leveled crops pad five staff gaps above and below.
-            top, gap = vertical or (5/14, 1/14)
-            source.setdefault("repair", {})[str(bar["number"])] = dict(
-                left=max(0, (bar["left"]-left)/width), right=min(1, (bar["right"]-left)/width),
-                top=top, gap=gap, key=system["key"])
+            number = str(bar["number"])
+            bounds = [max(0, (bar["left"]-left)/width), min(1, (bar["right"]-left)/width)]
+            staff['bars'][number] = bounds
+            if "unread" in bar:
+                source.setdefault("repair", {})[number] = dict(
+                    left=bounds[0], right=bounds[1], top=staff['top'], gap=staff['gap'], key=staff['key'])
     return source
 
 

@@ -2,7 +2,7 @@
 const tempo = $('#tempo'), firstBar = $('#fromBar'), lastBar = $('#toBar');
 const play = $('#play'), position = $('#position');
 const barUnits = (state.meter.endsWith("/8") ? parseInt(state.meter)/3 : parseInt(state.meter)) * 24;
-const starts = state.source?.starts;
+let starts = state.source?.starts;
 const pickupUnits = Math.round(state.pickup * 24);
 let scoreLength, gridOffset, cells;
 let session = null, paused = 0, currentCell;

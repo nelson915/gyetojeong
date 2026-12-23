@@ -36,7 +36,7 @@ $('#nextMeasure').onclick = () => { workspace.bar++; renderWorkspace(); };
 function renderWorkspace() {
   workflow.value = workspace.mode;
   $('#workspace').hidden = workspace.mode !== 'manual';
-  if (workspace.mode !== 'manual') return;
+  if (workspace.mode !== 'manual') { tool = 'select'; return; }
 
   const bars = scoreBars();
   const pending = new Set(questions);
@@ -82,6 +82,7 @@ function renderWorkspace() {
   info.push('확인할 마디 '+targets.length+'개');
   $('#measureInfo').textContent = info.join(' · ');
 
+  showTools(bar, key);
   const list = $('#eventList');
   list.replaceChildren();
   bar.notes.forEach((event, j) => {
@@ -96,7 +97,7 @@ function renderWorkspace() {
                        pending.has(index) ? 'pending' : '';
     if (event.checked) element(button, 'small', '확인 완료');
     else if (!missing && pending.has(index)) element(button, 'small', '확인 필요');
-    button.onclick = () => editNote(index);
+    button.onclick = () => useEvent(index);
   });
 }
 
@@ -115,7 +116,8 @@ function renderPins(bar, staffKey) {
   function add(i, active) {
     const [key, x, printed, bottom, alter] = source.points[i];
     const event = events[i], staff = source.staves[key];
-    if (printed == null || event.pitch == null || !staff) return;
+    const rest = event.pitch == null;
+    if (!staff || (rest ? isMissing(event) || (!source.points[i][5] && tool !== 'delete') : printed == null)) return;
     const [number, system] = key.split('-');
     if (full ? Number(number) !== workspace.page+1 : key !== staffKey) return;
     const anchor = page?.anchors[system];
@@ -126,39 +128,33 @@ function renderPins(bar, staffKey) {
     help.hidden = false;
     if (!$('#pinsOn').checked) return;
     const midiAt = step => staffPitch(step, staff.key, step === printed ? alter : undefined);
-    let step = printed;
-    if (midiAt(step) !== event.pitch) {
+    let step = rest ? 0 : printed;
+    if (!rest && midiAt(step) !== event.pitch) {
       // A pitch set in the dialog may have no spelling in this key.
       const estimate = printed + Math.round((event.pitch-midiAt(printed))*7/12);
       step = [estimate,estimate-1,estimate+1].find(s=>midiAt(s)===event.pitch) ?? estimate;
     }
-    const gap = full ? anchor[3] : staff.gap;
-    const base = full ? anchor[1]+2*gap : staff.top+4*gap;
+    const {gap, project} = staffFrame(key);
     function position(s) {
-      let left = full ? anchor[0]+anchor[2]*x/100 : x/100;
-      let top = base-(s-bottom)*gap/2;
-      if (full && anchor[4]) {
-        // Undo the two shears in scan_cleanup.straighten in reverse order.
-        const tilt = Math.tan(anchor[4]*Math.PI/180), aspect = anchor[5];
-        left += (.5-top)*tilt/(1+tilt*tilt)/aspect;
-        top += (left-.5)*tilt*aspect;
-      }
+      const [left, top] = project(x/100, rest ? 2 : 4-(s-bottom)/2);
       pin.style.left = left*100+'%';
       pin.style.top = top*100+'%';
     }
     const pin = element(layer, 'button');
     pin.className = 'notePin'+(active ? ' active' : '');
+    if (source.points[i][5]) pin.classList.add('added');
+    if (rest) { pin.classList.add('restPin'); pin.textContent = '△'; }
     pin.dataset.event = i;
     position(step);
     pin.style.setProperty('--size', full ? 'clamp(9px,1.55cqw,34px)' : 'clamp(10px,1.8cqw,28px)');
     const label = pitch => pitchName(pitch)+(shift ? ' → '+pitchName(pitch+shift) : '');
-    pin.title = (event.measure ?? '')+'마디 · '+label(event.pitch);
+    pin.title = (event.measure ?? '')+'마디 · '+(rest ? '쉼표' : label(event.pitch));
     pin.setAttribute('aria-label', pin.title+' 편집');
     // After a touch drag, a synthetic click can land on a newly rendered pin.
     // Only accept taps that began here, or keyboard / accessibility activation.
     let drag, moved = false, pressed = false;
     pin.onclick = e => {
-      if ((pressed && !moved) || !e.detail) editNote(i);
+      if ((pressed && !moved) || !e.detail) useEvent(i);
       pressed = false;
     };
     pin.onpointerdown = e => {
@@ -166,6 +162,7 @@ function renderPins(bar, staffKey) {
       stopPractice();
       pressed = true;
       moved = false;
+      if (rest || tool !== 'select') return;
       pin.setPointerCapture(e.pointerId);
       const pixels = layer.parentElement.getBoundingClientRect().height*gap/2;
       drag = {start:e.clientY, pixels:Math.max(5,pixels), pitch:event.pitch};

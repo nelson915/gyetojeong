@@ -63,7 +63,7 @@ const pageViewer = (() => {
 
   // Native touch scrolling on phones, pointer capture for desktop dragging.
   viewport.onpointerdown = e => {
-    if (e.target.closest('.notePin') || e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (e.target.closest('.notePin,.writeArea') || e.pointerType !== 'mouse' || e.button !== 0) return;
     viewport.setPointerCapture(e.pointerId);
     drag = [e.clientX+viewport.scrollLeft, e.clientY+viewport.scrollTop];
     viewport.classList.add('dragging');

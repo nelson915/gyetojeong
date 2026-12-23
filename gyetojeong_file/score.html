@@ -188,6 +188,22 @@ dialog p {color:#476560; font-size:13px}
   transform:translateX(-50%);background:#163f37;color:white;padding:5px 9px;
   font-size:14px;white-space:nowrap;border-radius:6px;pointer-events:none}
 #pinHelp {font-size:13px}
+#noteTools {padding:9px;background:#eff4ef;border-radius:9px;margin:8px 0}
+#noteTools .tools {gap:5px}
+#noteTools button,#noteTools select {padding:7px 10px;background:white;color:#22483e}
+#noteTools button[aria-pressed=true] {background:#155346;color:white}
+#noteTools button[data-tool=delete][aria-pressed=true] {background:#983e26}
+#noteTools label {margin-left:auto;font-size:13px}
+#workspace #toolHint {font-size:13px;margin:6px 2px 0}
+#workspace #barDelta {color:#a33c12;font-weight:bold}
+.writeArea {position:absolute;inset:0;cursor:crosshair;background:#0aad8530;z-index:2;touch-action:manipulation}
+#workspace .restPin {border-radius:3px;color:#155346;font-size:12px;line-height:1;display:grid;place-content:center}
+#workspace.deleting .notePin,#workspace.deleting #eventList button {cursor:pointer}
+#workspace.deleting .notePin:hover,#workspace.deleting #eventList button:hover {background:#ffd4c8;border-color:#a33c12}
+#workspace.writing .notePin {pointer-events:none}
+#workspace .notePin.added {background:#155346;border-color:#fff;box-shadow:0 0 0 1px #155346}
+#workspace .notePin.added.active {background:#bf4900;box-shadow:0 0 0 1px #bf4900}
+#workspace .notePin.restPin {background:white;color:#155346}
 #pinsOn {accent-color:#155346}
 #staffStrip {display:block;width:100%}
 #noteRange {position:absolute;bottom:0;height:4px;border-radius:3px;background:#227962}
@@ -237,6 +253,21 @@ dialog p {color:#476560; font-size:13px}
 <button id="autoView">정간보 보기</button>
 </div>
 <p id="measureInfo" role="status"></p>
+<div id="noteTools" hidden>
+<div class="tools" role="group" aria-label="오선 편집 도구">
+<button data-tool="select" aria-pressed="true">선택</button>
+<button data-tool="note" aria-pressed="false">＋ 음표</button>
+<button data-tool="rest" aria-pressed="false">＋ 쉼표</button>
+<button data-tool="delete" aria-pressed="false">삭제</button>
+<label>길이 <select id="writeLength">
+<option value="3">1/8박</option><option value="4">1/6박</option><option value="6">1/4박</option>
+<option value="8">1/3박</option><option value="12">1/2박</option><option value="16">2/3박</option>
+<option value="18">3/4박</option><option value="24" selected>1박</option><option value="36">1½박</option>
+<option value="48">2박</option><option value="72">3박</option><option value="96">4박</option>
+</select></label>
+</div>
+<p id="toolHint" role="status"></p>
+</div>
 <div id="pageViewer" hidden>
 <div class="tools" id="pageTools">
 <button id="prevPage" aria-label="이전 쪽">‹</button>
@@ -458,7 +489,8 @@ function redraw() {
   main.querySelectorAll('article').forEach((page, i) => {
     page.querySelector('aside b:last-child').textContent = (i+1)+' / '+pages;
   });
-  main.querySelectorAll('.beat').forEach((cell, i) => drawBeat(cell, grid[i], state.labels[i]));
+  const labels = editedTiming(begin);
+  main.querySelectorAll('.beat').forEach((cell, i) => drawBeat(cell, grid[i], labels[i]));
   setScoreLength(tick - begin, begin);
   const delta = tick-begin-Math.round(state.total*6);
   $('#hint').textContent = delta ? '원곡보다 '+beatText(Math.abs(delta))+'박 '+(delta>0?'길어졌습니다.':'짧아졌습니다.')+
@@ -479,7 +511,7 @@ function redraw() {
 }
 
 const original = $('#original img'), marker = $('#original div');
-let repair, point;
+let repair, point, repairStep;
 function showBar(zoom) {
   const margin = .012;
   const left = zoom ? Math.max(0, repair.left-margin) : 0;
@@ -501,6 +533,7 @@ original.onclick = e => {
   const step = 2 + Math.round(2*(4-((e.clientY-box.top)/box.height-repair.top)/repair.gap));
   pitch.value = String(staffPitch(step, repair.key));
   pitch.onchange();
+  repairStep = step;
   point = x*100;
   showBar($('#zoom').getAttribute('aria-pressed') === 'true');
 };
@@ -564,7 +597,7 @@ function setupRepair(event) {
 function editNote(index) {
   stopPreview();
   repair = isMissing(events[index]) && source.repair?.[events[index].measure];
-  point = null;
+  point = repairStep = null;
   stopPractice();
   selected = index;
   if (workspace.mode === 'manual') selectEventBar(index);
@@ -689,7 +722,10 @@ $('#edit').onsubmit = e => {
     source.points.splice(selected+1, 0, source.points[selected]);
   }
   historyStack.push([selected, event, remaining, source?.points[selected]]);
-  if (repair && point != null) source.points[selected] = [source.points[selected][0], point];
+  if (repair && point != null) {
+    const alter = staffPitch(repairStep,repair.key)-staffPitch(repairStep,0);
+    source.points[selected] = [source.points[selected][0], point, repairStep, 2, alter, true];
+  }
   events[selected] = {...event, checked:true, pitch:pitch.value === '' ? null : Number(pitch.value),
     ticks:units/6, ornament:ornament.disabled ? "" : ornament.value, lyric:lyric.disabled ? '' : lyric.value};
   redraw();
@@ -766,6 +802,7 @@ $('#save').onclick = () => {
   copy.querySelector('#pageList').replaceChildren();
   for (const pins of copy.querySelectorAll('#stripPins,#pagePins')) pins.replaceChildren();
   copy.querySelector('#pageViewer').hidden = true;
+  copy.querySelector('#noteTools').hidden = true;
   copy.querySelector('#state').textContent = JSON.stringify(saved).replace(/</g, '\\u003c');
   copy.querySelector('#staffStrip').removeAttribute('src');
   copy.querySelector('#eventList').replaceChildren();
@@ -790,6 +827,7 @@ $('#save').onclick = () => {
 @CORRECTIONS@
 @VIEWER@
 @WORKSPACE@
+@NOTATION@
 redraw();
 document.body.classList.add('ready');
 })();
