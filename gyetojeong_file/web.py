@@ -21,6 +21,13 @@ def preview(path, options):
     piano = mode in ("1", "2")
     settings = dict(title=options.get("title") or "연습곡", pdf=False,
                     instrument=options.get("instrument", "정악"), shift=int(options.get("shift", 0)))
+    if options.get("manualMeter") and suffix in (".pdf", ".jpg", ".jpeg", ".png"):
+        import pymupdf
+        from gyetojeong_file.pdf_score import manual_score, document_previews
+        with pymupdf.open(path) as doc:
+            if doc.needs_pass or not 1 <= len(doc) <= 30:
+                raise ValueError("암호가 없는 1~30쪽 악보를 선택하세요.")
+            return manual_score(document_previews(doc), options)
     source = None
     if suffix == ".xlsx":
         if mode != "solo":

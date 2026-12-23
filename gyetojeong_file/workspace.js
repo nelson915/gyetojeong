@@ -46,7 +46,7 @@ function renderWorkspace() {
     const review = bar.notes.some((_, j) => pending.has(bar.index+j));
     if (review) targets.push(ordinal);
     const label = bar.number ? bar.number+'마디' : '선율';
-    const status = missing ? ' · 미인식' : review ? ' · 확인 필요' : '';
+    const status = missing ? ' · '+gapName : review ? ' · 확인 필요' : '';
     return new Option((ordinal+1)+' / '+bars.length+'　'+label+status, ordinal);
   });
   measureList.replaceChildren(...options);
@@ -91,7 +91,7 @@ function renderWorkspace() {
     const midi = event.pitch === null ? null : event.pitch+shift;
     const name = midi === null ? '쉼표' : yul(event.pitch)+' '+pitchName(midi);
     const missing = isMissing(event);
-    element(button, 'span', missing ? '? 미인식' : name);
+    element(button, 'span', missing ? '? '+gapName : name);
     element(button, 'small', beatText(Math.round(event.ticks*6))+'박');
     button.className = missing ? 'missing' : event.checked ? 'checked' :
                        pending.has(index) ? 'pending' : '';

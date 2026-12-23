@@ -124,6 +124,21 @@ def page_previews(count, render, systems=()):
     return pages
 
 
+def manual_score(pages, options):
+    """Start from page images only. The layout tool supplies the actual measures."""
+    from gyetojeong_file.gyetojeong import Event, render
+
+    meter = options['manualMeter']
+    if meter not in METERS:
+        raise ValueError("박자표를 확인하세요.")
+    if not pages:
+        raise ValueError("원본을 표시할 수 없어요. 쪽을 나누거나 이미지로 다시 열어 주세요.")
+    return render([Event(None, METERS[meter]*4, measure="1")],
+                  options.get("title") or "연습곡", options.get("instrument", "정악"),
+                  int(options.get("shift", 0)), source=dict(setup=True, pages=pages),
+                  meter=meter).encode()
+
+
 def document_previews(doc, systems=()):
     import pymupdf
 

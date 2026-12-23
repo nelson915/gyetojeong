@@ -346,14 +346,20 @@ dialog p {color:#476560; font-size:13px}
 </div>
 <div class="actions"><button id="closeFix">닫기</button></div>
 </dialog>
+@LAYOUT@
 <script type="application/json" id="state">@STATE@</script>
 <script>
 (() => {
 const tables = @TABLES@;
 const $ = selector => document.querySelector(selector);
 const state = JSON.parse($('#state').textContent);
+if (state.source?.setup) {
+  window.prepareLayout(state, startEditor);
+} else startEditor();
+function startEditor() {
 const {events} = state;
 const source = state.source?.points ? state.source : null;
+const gapName = source?.manual ? '미입력' : '미인식';
 const isMissing = event => event.pitch === null && !event.checked &&
   source?.missing?.includes(String(event.measure));
 let questions = [];
@@ -499,12 +505,12 @@ function redraw() {
       source?.notice || '율명이나 쉼표를 눌러 편집하세요.';
   const gaps = events.filter(isMissing);
   if (gaps.length) $('#hint').textContent =
-    '읽지 못한 '+gaps.length+'마디를 ?로 표시했어요. 재생할 때는 쉬고 한글에는 쉼표로 저장돼요. ?를 눌러 채워 주세요.';
+    (source?.manual ? '입력이 남은 ' : '읽지 못한 ')+gaps.length+'마디를 ?로 표시했어요. 재생할 때는 쉬고 한글에는 쉼표로 저장돼요. ?를 눌러 채워 주세요.';
   questions = [];
   events.forEach((event, i) => { if (reviewReason(event, i)) questions.push(i); });
   $('#reviewNext').hidden = !questions.length;
   if (gaps.length) questions = questions.filter(i => isMissing(events[i]));
-  $('#reviewNext').textContent = (gaps.length ? '미인식 마디 ' : '인식 확인 ')+questions.length+'개 ›';
+  $('#reviewNext').textContent = (gaps.length ? gapName+' 마디 ' : '인식 확인 ')+questions.length+'개 ›';
   $('#undo').disabled = !historyStack.length;
   update(shift);
   refreshFixes();
@@ -529,8 +535,7 @@ original.onclick = e => {
   const box = original.getBoundingClientRect();
   const x = (e.clientX-box.left)/box.width;
   if (x < repair.left || x > repair.right) return;
-  // Treble staff, bottom line E4. Each line or space is a diatonic step.
-  const step = 2 + Math.round(2*(4-((e.clientY-box.top)/box.height-repair.top)/repair.gap));
+  const step = (repair.bottom ?? 2) + Math.round(2*(4-((e.clientY-box.top)/box.height-repair.top)/repair.gap));
   pitch.value = String(staffPitch(step, repair.key));
   pitch.onchange();
   repairStep = step;
@@ -568,7 +573,7 @@ function balance() {
 }
 function setupRepair(event) {
   editor.classList.toggle('repair', !!repair);
-  $('#heading').textContent = repair ? '미인식 마디 채우기' : '음표 편집';
+  $('#heading').textContent = repair ? gapName+' 마디 채우기' : '음표 편집';
   for (const id of ['repairTools','pitchTools','durations','balance','continue','barNotes'])
     $('#'+id).hidden = !repair;
   $('#editHelp').hidden = !!repair;
@@ -724,7 +729,7 @@ $('#edit').onsubmit = e => {
   historyStack.push([selected, event, remaining, source?.points[selected]]);
   if (repair && point != null) {
     const alter = staffPitch(repairStep,repair.key)-staffPitch(repairStep,0);
-    source.points[selected] = [source.points[selected][0], point, repairStep, 2, alter, true];
+    source.points[selected] = [source.points[selected][0], point, repairStep, repair.bottom ?? 2, alter, true];
   }
   events[selected] = {...event, checked:true, pitch:pitch.value === '' ? null : Number(pitch.value),
     ticks:units/6, ornament:ornament.disabled ? "" : ornament.value, lyric:lyric.disabled ? '' : lyric.value};
@@ -830,6 +835,7 @@ $('#save').onclick = () => {
 @NOTATION@
 redraw();
 document.body.classList.add('ready');
+}
 })();
 </script>
 </html>

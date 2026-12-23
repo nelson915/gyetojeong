@@ -201,3 +201,45 @@ class EditorTests(unittest.TestCase):
             self.assertIn('쉼표', page.inner_text('#eventList'))
             self.assertEqual(page.locator('#measureList option').count(), 2)
             browser.close()
+
+    def test_manual_image_pickup_and_reopen(self):
+        from gyetojeong_file.web import preview
+        from tests.test_pdf_pixels import piano_picture
+
+        with sync_playwright() as driver, tempfile.TemporaryDirectory() as temp:
+            chrome = shutil.which('chromium') or driver.chromium.executable_path
+            if not Path(chrome).exists():
+                self.skipTest('Chromium이 필요합니다.')
+            browser = driver.chromium.launch(executable_path=chrome)
+            page = browser.new_page(viewport={'width': 390, 'height': 844}, has_touch=True)
+            page.set_default_timeout(5000)
+            path = Path(temp) / 'piano.png'
+            path.write_bytes(piano_picture('png'))
+            page.set_content(preview(path, dict(manualMeter='4/4')).decode())
+            page.locator('#layoutImage').evaluate('img=>img.decode()')
+            self.assertTrue(page.locator('#layout').evaluate('e=>e.scrollWidth<=e.clientWidth'))
+            page.select_option('#layoutPickup', '2')
+            sheet = page.locator('#layoutSheet')
+            size = sheet.bounding_box()
+            for x, y in [(20, 60), (340, 100), (165, 80)]:
+                sheet.tap(position={'x': x*size['width']/360, 'y': y*size['height']/260})
+            page.tap('#layoutDone')
+            self.assertIn('2박', page.inner_text('#measureInfo'))
+            self.assertIn('미입력', page.inner_text('#eventList'))
+            page.tap('[data-tool=note]')
+            area = page.locator('.writeArea')
+            box = area.bounding_box()
+            area.tap(position={'x': box['width']*.2, 'y': box['height']*8/14})
+            self.assertIn('1박', page.inner_text('#eventList .missing'))
+            with page.expect_download() as saved:
+                page.click('#save')
+            html = saved.value.path().read_text()
+            self.assertNotIn('id="layoutRoot"', html)
+            other = browser.new_page()
+            other.set_content(html)
+            self.assertEqual(other.locator('#measureList option').count(), 2)
+            self.assertTrue(other.is_hidden('#togglePage'))
+            self.assertEqual(other.locator('.notePin.added').count(), 1)
+            other.click('#nextMeasure')
+            self.assertIn('4박', other.inner_text('#measureInfo'))
+            browser.close()

@@ -47,6 +47,17 @@ def pages(reader):
 
 
 def convert_pdf(reader, path, options):
+    def preview(index, width, height):
+        page = reader.preview(index, width, height)
+        return page.width, page.height, bytes(page.jpeg.to_py())
+
+    if options.get("manualMeter"):
+        from gyetojeong_file.pdf_score import manual_score
+        count = reader.count()
+        if not 1 <= count <= 30:
+            raise ValueError("암호가 없는 1~30쪽 악보를 선택하세요.")
+        return manual_score(page_previews(count, preview), options)
+
     images, positions = {}, {}
     photo = None
 
@@ -91,10 +102,6 @@ def convert_pdf(reader, path, options):
     else:
         systems = read_pdf(lambda: extract_pages(pages(reader), capture), raster_score,
                            options.get("pdfDraft") == "auto")
-
-    def preview(index, width, height):
-        page = reader.preview(index, width, height)
-        return page.width, page.height, bytes(page.jpeg.to_py())
 
     def make_source(points):
         source = source_points(images, positions, points, systems)

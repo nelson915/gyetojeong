@@ -214,6 +214,8 @@ def render(events, title, instrument, shift, pickup=0, source=None, meter="4/4")
     folder = Path(__file__).parent
     font = base64.b64encode((folder / "yul.otf").read_bytes()).decode("ascii")
     license_text = (folder / "FONT-LICENSE.txt").read_text(encoding="utf8")
+    layout = (folder / "layout.html").read_text(encoding="utf8") if source and source.get("setup") else ""
+    template = template.replace("@LAYOUT@", layout)
     template = template.replace("@FONT@", font).replace("@LICENSE@", license_text)
     template = template.replace("@COLUMN@", str(column)).replace("@BAR@", str(METERS[meter]))
     state = dict(workspace={"mode": "auto", "bar": None}, meter=meter, column=column,

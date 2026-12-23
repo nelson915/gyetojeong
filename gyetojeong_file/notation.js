@@ -142,7 +142,7 @@ function insertAt(bar,key,x,row) {
   const nearest = points.reduce((a,p,j)=>distance(j)<distance(a) ? j : a,0);
   const clefs = points.filter(p=>p[3]!=null);
   const bottom = clefs.reduce((best,p)=>!best || Math.abs(p[1]-x)<Math.abs(best[1]-x) ? p : best,null)?.[3]
-    ?? source.points.find(p=>p[0]===key && p[3]!=null)?.[3] ?? 2;
+    ?? source.points.find(p=>p[0]===key && p[3]!=null)?.[3] ?? staff.bottom ?? 2;
   const step = bottom+Math.round((4-row)*2);
   const pitch = tool==='note' ? staffPitch(step,staff.key) : null;
   if (pitch!==null && (pitch<0 || pitch>127)) return;

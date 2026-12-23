@@ -1,0 +1,252 @@
+<div id="layoutRoot">
+<style>
+#layout{width:min(1220px,98vw);max-width:98vw;max-height:98dvh;margin:auto;padding:16px;background:#fafaf6}
+#layout::backdrop{background:#123e39}
+#layout[open]{display:flex;flex-direction:column;gap:10px}
+#layout .settings{display:flex;align-items:center;flex-wrap:wrap;gap:7px;writing-mode:horizontal-tb;direction:ltr}
+#layout h2{font:700 19px sans-serif;margin:0 auto 0 0}
+#layout label{display:flex;align-items:center;gap:5px}
+#layout button,#layout select{background:white;border:1px solid #bdcdc6;padding:7px 10px;font:inherit}
+#layout button:hover{background:#deece5}
+#layout #layoutDone{background:#155346;color:white;font-weight:bold;margin-left:auto}
+#layout p{margin:0;line-height:1.45}
+#layout #guideStep{background:#e3f2e9;color:#134f43;padding:9px 12px;border-radius:6px;font-size:15px}
+#layout #guideStep.warn{background:#ffeddc;color:#993a18}
+#layoutScroll{height:65dvh;min-height:175px;overflow:auto;background:#dde6e1;overscroll-behavior:contain;border:1px solid #c7d4cd;border-radius:6px}
+#layoutSheet{position:relative;margin:auto;cursor:crosshair;user-select:none;touch-action:manipulation}
+#layoutImage{display:block;width:100%;max-width:none;pointer-events:none}
+#layoutOverlay{position:absolute;inset:0;pointer-events:none}
+#layoutOverlay div{position:absolute;border:1px solid #0a7965;background:#1a95621c}
+#layoutOverlay .current{border-color:#be5000;background:#ffb45638}
+#layoutOverlay i{position:absolute;left:0;width:100%;border-top:1px solid #ad460099}
+#layoutOverlay b{position:absolute;top:-5px;bottom:-5px;border-left:2px solid #c6520d}
+#layoutOverlay span{position:absolute;width:13px;height:13px;border-radius:50%;background:#da640b;border:2px solid white;transform:translate(-50%,-50%)}
+#layoutOverlay em{position:absolute;bottom:100%;left:0;color:white;background:#106453;font:12px sans-serif;padding:2px 5px;white-space:nowrap}
+#layoutOverlay .current em{background:#a7440d}
+#layoutCount{margin-right:auto}
+@media(max-width:650px){#layout{padding:9px;gap:7px;font-size:13px}#layout button,#layout select{padding:7px}#layout #guideStep{font-size:14px}#layout h2{font-size:16px}}
+</style>
+<dialog id="layout" aria-labelledby="layoutTitle">
+<div class="settings"><h2 id="layoutTitle">오선 직접 지정</h2><strong id="layoutMeter"></strong>
+<button id="layoutExit">처음으로</button></div>
+<div class="settings">
+<select id="layoutPage" aria-label="원본 쪽"></select>
+<button id="layoutLess" aria-label="축소">−</button><button id="layoutFit">폭 맞춤</button><button id="layoutMore" aria-label="확대">＋</button>
+<select id="layoutClef" aria-label="음자리표"><option value="2">높은음자리표</option><option value="-10">낮은음자리표</option></select>
+<select id="layoutKey" aria-label="조표"><option value="0">조표 없음</option></select>
+<label>첫 마디<select id="layoutPickup"><option value="0">기본</option></select></label>
+</div>
+<p id="guideStep" role="status"></p>
+<div id="layoutScroll" tabindex="0"><div id="layoutSheet">
+<img id="layoutImage" alt="오선과 마디를 지정할 원본 악보" draggable="false">
+<div id="layoutOverlay"></div>
+</div></div>
+<p>연주할 오선만 지정하세요. 쪽마다 위에서 아래로 이어지며, 지정하지 않은 쪽은 건너뜁니다.</p>
+<div class="settings">
+<strong id="layoutCount" aria-live="polite"></strong>
+<button id="layoutUndo">되돌리기</button>
+<button id="layoutNext">다음 오선</button>
+<button id="layoutDone">음표 입력 시작</button>
+</div>
+</dialog>
+<script>
+window.prepareLayout = (state,startEditor)=>{
+  const root=document.getElementById('layoutRoot');
+  const get=id=>root.querySelector('#'+id);
+  const dialog=get('layout'), sheet=get('layoutSheet'), img=get('layoutImage');
+  const overlay=get('layoutOverlay'), tip=get('guideStep'), viewport=get('layoutScroll');
+  const pageList=get('layoutPage'), clef=get('layoutClef'), key=get('layoutKey');
+  const pages=state.source.pages;
+  const stack=[];
+  let lines=[], current=null, page=0, zoom=1, busy=false;
+  get('layoutMeter').textContent=state.meter+'박자';
+  const pickup=get('layoutPickup');
+  const fullBeats=state.events[0].ticks/4;
+  const divisor=state.meter.endsWith('/8')?3:2;
+  for(let i=1;i<fullBeats*divisor;i++)
+    pickup.add(new Option((i%divisor?i+'/'+divisor:i/divisor)+'박',i/divisor));
+  pages.forEach((_,i)=>pageList.add(new Option((i+1)+' / '+pages.length+'쪽',i)));
+  for(const sign of [1,-1]) for(let n=1;n<=7;n++)
+    key.add(new Option((sign===1?'♯':'♭')+' '+n+'개',sign*n));
+  const complete=()=>!current || current.right!=null;
+  const all=()=>current && complete() ? [...lines,current] : lines;
+  const warn=text=>{tip.classList.add('warn'); tip.textContent=text};
+  function mark(parent,tag,left,top){
+    const node=document.createElement(tag);
+    if(left!=null) node.style.left=left*100+'%';
+    if(top!=null) node.style.top=top*100+'%';
+    parent.append(node);
+    return node;
+  }
+  function draw(){
+    overlay.replaceChildren();
+    tip.classList.remove('warn');
+    tip.textContent=!current?'① 맨 위 줄의 왼쪽 끝을 누르세요.':
+      !complete()?'② 같은 오선의 맨 아래 줄 오른쪽 끝을 누르세요.':
+      '③ 양 끝은 자동으로 구분돼요. 안쪽 마디선을 누르세요. 다시 누르면 지워져요.';
+    if(current && !complete()) mark(overlay,'span',current.left,current.top);
+    let total=0;
+    const rows=all();
+    for(const s of rows){
+      total+=1+s.cuts.length;
+      if(s.page!==page) continue;
+      const box=mark(overlay,'div',s.left,s.top);
+      box.style.width=(s.right-s.left)*100+'%';
+      box.style.height=(s.bottom-s.top)*100+'%';
+      if(s===current){
+        box.className='current';
+        for(const row of [.25,.5,.75]) mark(box,'i',0,row);
+      }
+      for(const cut of s.cuts) mark(box,'b',(cut-s.left)/(s.right-s.left));
+      mark(box,'em').textContent=(s.cuts.length+1)+'마디';
+    }
+    get('layoutCount').textContent=rows.length+'단 · '+total+'마디';
+    get('layoutNext').disabled=!current || !complete();
+    get('layoutUndo').disabled=!stack.length;
+    get('layoutDone').disabled=!total || !complete();
+    pageList.disabled=!complete() || pages.length===1;
+    get('layoutLess').disabled=zoom<=1;
+    get('layoutMore').disabled=zoom>=5;
+  }
+  function loadPage(){
+    pageList.selectedIndex=page;
+    img.src='data:image/jpeg;base64,'+pages[page].jpeg;
+    viewport.scrollTo(0,0);
+    draw();
+  }
+  function resize(value){
+    const x=(viewport.scrollLeft+viewport.clientWidth/2)/zoom;
+    const y=(viewport.scrollTop+viewport.clientHeight/2)/zoom;
+    zoom=value;
+    sheet.style.width=zoom*100+'%';
+    viewport.scrollTo(x*zoom-viewport.clientWidth/2,y*zoom-viewport.clientHeight/2);
+    draw();
+  }
+  get('layoutLess').onclick=()=>resize(zoom-.5);
+  get('layoutMore').onclick=()=>resize(zoom+.5);
+  get('layoutFit').onclick=()=>resize(1);
+  function remember(){
+    stack.push({page,lines:lines.slice(),current:current && {...current,cuts:[...current.cuts]}});
+    if(stack.length>500) stack.shift();
+  }
+  function finish(){
+    if(current) lines.push(current);
+    current=null;
+  }
+  get('layoutNext').onclick=()=>{remember();finish();draw()};
+  pageList.onchange=()=>{
+    if(current){remember();finish()}
+    page=pageList.selectedIndex;
+    loadPage();
+  };
+  get('layoutUndo').onclick=()=>{
+    const old=stack.pop();
+    lines=old.lines;
+    current=old.current;
+    if(current){key.value=current.key;clef.value=current.clef}
+    if(page===old.page) draw();
+    else {page=old.page;loadPage()}
+  };
+  key.onchange=clef.onchange=()=>{
+    if(current){current.key=Number(key.value);current.clef=Number(clef.value)}
+  };
+  sheet.onclick=e=>{
+    if(!img.naturalWidth || busy) return;
+    const rect=sheet.getBoundingClientRect();
+    const x=(e.clientX-rect.left)/rect.width, y=(e.clientY-rect.top)/rect.height;
+    if(!current){
+      if(lines.length>=200) return warn('한 번에 200단까지 지정할 수 있어요.');
+      remember();
+      current={page,left:x,top:y,key:Number(key.value),clef:Number(clef.value),cuts:[]};
+    }else if(!complete()){
+      if((x-current.left)*img.naturalWidth<24 || (y-current.top)*img.naturalHeight<6)
+        return warn('첫 점보다 오른쪽 아래에 있는 맨 아래 줄 끝을 눌러 주세요.');
+      if((x-current.left)*img.naturalWidth<(y-current.top)*img.naturalHeight*2)
+        return warn('한 단의 오선만 지정하세요. 첫 점을 바꾸려면 되돌리기를 누르세요.');
+      remember();
+      current.right=x; current.bottom=y;
+    }else{
+      const s=current, tolerance=6/rect.width;
+      if(x<=s.left+tolerance || x>=s.right-tolerance || y<s.top-12/rect.height || y>s.bottom+12/rect.height)
+        return warn('주황색 오선 안쪽을 누르세요. 다른 단을 지정하려면 다음 오선을 누르세요.');
+      const i=s.cuts.findIndex(c=>Math.abs(c-x)<tolerance);
+      if(i<0 && s.cuts.length>=63) return warn('한 단은 최대 64마디까지 지정할 수 있어요.');
+      remember();
+      if(i>=0) s.cuts.splice(i,1);
+      else s.cuts.push(x);
+    }
+    draw();
+  };
+  get('layoutExit').onclick=()=>window.frameElement ? parent.history.back() : history.back();
+  dialog.oncancel=e=>e.preventDefault();
+  img.onerror=()=>warn('쪽을 표시하지 못했어요. 원본을 확인해 주세요.');
+  dialog.showModal();
+  loadPage();
+  async function assemble(){
+    const rows=all().sort((a,b)=>a.page-b.page || a.top-b.top || a.left-b.left);
+    if(rows.reduce((n,s)=>n+s.cuts.length+1,0)>1200)
+      throw Error('한 번에 1,200마디까지 지정할 수 있어요. 악보를 나누어 주세요.');
+    const source={manual:true,pages,images:{},points:[],missing:[],repair:{},staves:{}};
+    const labels={}, events=[], ticks=state.events[0].ticks;
+    let cropPixels=0;
+    const lead=Number(pickup.value);
+    const image=new Image(), canvas=document.createElement('canvas');
+    const ctx=canvas.getContext('2d');
+    let previous=-1, number=0;
+    for(const s of rows){
+      if(previous!==s.page){
+        image.src='data:image/jpeg;base64,'+pages[s.page].jpeg;
+        await image.decode();
+        previous=s.page;
+        number=0;
+      }
+      const w=image.naturalWidth, h=image.naturalHeight;
+      const width=s.right-s.left, gap=(s.bottom-s.top)/4;
+      const id=(s.page+1)+'-'+(++number);
+      // Pad the strip by five line spacings, including at the edges of a scan.
+      const scale=Math.min(1,Math.sqrt(2000000/(width*w*gap*14*h)));
+      canvas.width=Math.max(1,Math.round(width*w*scale));
+      canvas.height=Math.max(1,Math.round(gap*14*h*scale));
+      cropPixels+=canvas.width*canvas.height;
+      if(cropPixels>50000000) throw Error('오선 이미지가 너무 많습니다. 악보를 나누어 주세요.');
+      ctx.fillStyle='white';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(image,s.left*w,(s.top-5*gap)*h,width*w,14*gap*h,0,0,canvas.width,canvas.height);
+      source.images[id]=canvas.toDataURL('image/png').split(',')[1];
+      pages[s.page].anchors[number]=[s.left,s.top+2*gap,width,gap,0,w/h];
+      const staff={top:5/14,gap:1/14,key:s.key,bottom:s.clef,bars:{}};
+      source.staves[id]=staff;
+      const edges=[s.left,...s.cuts.slice().sort((a,b)=>a-b),s.right].map(x=>(x-s.left)/width);
+      for(let i=1;i<edges.length;i++){
+        const measure=String(events.length+(lead?0:1)), left=edges[i-1], right=edges[i];
+        staff.bars[measure]=[left,right];
+        source.missing.push(measure);
+        source.points.push([id,50*(left+right),null,s.clef]);
+        source.repair[measure]={left,right,top:staff.top,gap:staff.gap,key:s.key,bottom:s.clef};
+        const first=lead && !events.length;
+        if(!first) labels[lead ? state.column+(events.length-1)*fullBeats : events.length*fullBeats]=measure;
+        events.push({...state.events[0],review:'직접 지정한 마디에 음표나 쉼표를 입력하세요.',ticks:first ? lead*4 : ticks,measure});
+      }
+    }
+    const total=events.reduce((n,e)=>n+e.ticks,0);
+    Object.assign(state,{events,source,labels,total,pickup:lead,workspace:{mode:'manual',bar:0}});
+  }
+  get('layoutDone').onclick=async()=>{
+    if(busy) return;
+    busy=true;
+    dialog.inert=true;
+    tip.textContent='마디별 입력 화면을 준비하고 있어요…';
+    try{await assemble()}
+    catch(error){
+      busy=false;dialog.inert=false;warn(error.message);return;
+    }
+    dialog.close();
+    root.remove();
+    delete window.prepareLayout;
+    document.getElementById('state').textContent=JSON.stringify(state).replace(/</g,'\\u003c');
+    startEditor();
+    window.scrollTo(0,0);
+  };
+};
+</script>
+</div>
