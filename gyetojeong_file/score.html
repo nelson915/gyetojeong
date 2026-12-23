@@ -175,7 +175,20 @@ dialog p {color:#476560; font-size:13px}
  #workspace button,#workspace select {padding:8px}
  #pageTools .zoom {margin-left:0}
 }
-#staffView {position:relative;background:white}
+#staffView,#pageSheet {container-type:inline-size;position:relative;background:white}
+#pageSheet {margin:auto}
+#workspace .notePin {position:absolute;transform:translate(-50%,-50%);padding:0;
+  width:var(--size);height:var(--size);min-width:0;min-height:0;border:2px solid #007965;
+  border-radius:50%;background:#23c9a235;box-shadow:0 0 0 1px #ffffffb0;
+  cursor:ns-resize;touch-action:none;user-select:none}
+#workspace .notePin.active {border-color:#bf4900;background:#ff832b42;z-index:1}
+#workspace .notePin:focus-visible {outline:3px solid #124eae}
+#workspace .notePin.moving {z-index:3;background:#faab65}
+.notePin.moving:after {content:attr(data-name);position:absolute;bottom:125%;left:50%;
+  transform:translateX(-50%);background:#163f37;color:white;padding:5px 9px;
+  font-size:14px;white-space:nowrap;border-radius:6px;pointer-events:none}
+#pinHelp {font-size:13px}
+#pinsOn {accent-color:#155346}
 #staffStrip {display:block;width:100%}
 #noteRange {position:absolute;bottom:0;height:4px;border-radius:3px;background:#227962}
 #eventList button span {font-family:Yul,"Noto Sans CJK KR",sans-serif}
@@ -239,11 +252,12 @@ dialog p {color:#476560; font-size:13px}
 </div>
 </div>
 <div id="pageWindow" tabindex="0" role="region" aria-label="원본 악보 보기">
-<img id="pageImage" draggable="false" alt="원본 악보">
+<div id="pageSheet"><img id="pageImage" draggable="false" alt="원본 악보"><div id="pagePins"></div></div>
 </div>
 </div>
 <div id="staffView" hidden><img id="staffStrip" alt="선택한 마디가 있는 원본 오선">
-<div id="noteRange" aria-hidden="true"></div></div>
+<div id="stripPins"></div><div id="noteRange" aria-hidden="true"></div></div>
+<p id="pinHelp" hidden><label><input type="checkbox" id="pinsOn" checked> 음표 표시</label> · 주황색은 현재 마디예요. 원을 누르면 편집하고 위아래로 끌면 음높이가 바뀌어요.</p>
 <p>아래 음표나 쉼표를 눌러 고치세요. 수정하면 정간보와 재생에 바로 반영돼요.</p>
 <div id="eventList"></div>
 <label hidden id="sharePages"><input type="checkbox" id="includePages"> 편집본 HTML에 원본 전체 페이지 포함</label>
@@ -485,16 +499,18 @@ original.onclick = e => {
   if (x < repair.left || x > repair.right) return;
   // Treble staff, bottom line E4. Each line or space is a diatonic step.
   const step = 2 + Math.round(2*(4-((e.clientY-box.top)/box.height-repair.top)/repair.gap));
-  const degree = (step%7+7)%7;
-  const key = repair.key;
-  const altered = (key>0 ? 'FCGDAEB' : 'BEADGCF').slice(0,Math.abs(key));
-  const midi = 60+12*Math.floor(step/7)+[0,2,4,5,7,9,11][degree]+
-    (altered.includes('CDEFGAB'[degree]) ? Math.sign(key) : 0);
-  pitch.value = String(midi);
+  pitch.value = String(staffPitch(step, repair.key));
   pitch.onchange();
   point = x*100;
   showBar($('#zoom').getAttribute('aria-pressed') === 'true');
 };
+function staffPitch(step, key, accidental) {
+  const degree = (step%7+7)%7;
+
+  const altered = (key>0 ? 'FCGDAEB' : 'BEADGCF').slice(0,Math.abs(key));
+  return 60+12*Math.floor(step/7)+[0,2,4,5,7,9,11][degree]+
+    (accidental ?? (altered.includes('CDEFGAB'[degree]) ? Math.sign(key) : 0));
+}
 function enteredUnits() {
   const parts = beats.value.trim().split('/');
   const exact = 24*Number(parts[0])/Number(parts[1] ?? 1);
@@ -748,6 +764,7 @@ $('#save').onclick = () => {
   }
   copy.querySelector('#pageImage').removeAttribute('src');
   copy.querySelector('#pageList').replaceChildren();
+  for (const pins of copy.querySelectorAll('#stripPins,#pagePins')) pins.replaceChildren();
   copy.querySelector('#pageViewer').hidden = true;
   copy.querySelector('#state').textContent = JSON.stringify(saved).replace(/</g, '\\u003c');
   copy.querySelector('#staffStrip').removeAttribute('src');

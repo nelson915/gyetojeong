@@ -21,7 +21,8 @@ const pageViewer = (() => {
     if (!image.naturalWidth || !viewport.clientWidth) return;
     const scale = view.zoom || Math.min(1, viewport.clientHeight*image.naturalWidth/
                                             (viewport.clientWidth*image.naturalHeight));
-    image.style.width = Math.floor(viewport.clientWidth*scale)+'px';
+    image.style.width = "100%";
+    $('#pageSheet').style.width = Math.floor(viewport.clientWidth*scale)+'px';
     $('#pageScale').textContent = Math.round(scale*100)+'%';
     $('#zoomIn').disabled = scale >= 4;
     $('#zoomOut').disabled = scale <= .5;
@@ -62,7 +63,7 @@ const pageViewer = (() => {
 
   // Native touch scrolling on phones, pointer capture for desktop dragging.
   viewport.onpointerdown = e => {
-    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (e.target.closest('.notePin') || e.pointerType !== 'mouse' || e.button !== 0) return;
     viewport.setPointerCapture(e.pointerId);
     drag = [e.clientX+viewport.scrollLeft, e.clientY+viewport.scrollTop];
     viewport.classList.add('dragging');

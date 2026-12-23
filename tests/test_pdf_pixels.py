@@ -187,6 +187,8 @@ class PixelReader(unittest.TestCase):
         self.assertIn('2/4박자'.encode(), result)
         state = json.loads(result.split(b'id="state">', 1)[1].split(b'</script>', 1)[0])
         pages = state['source']['pages']
+        self.assertEqual(state['source']['points'][0][2:], [3, 2, 0])
+        self.assertEqual(state['source']['staves']['1-1']['key'], 0)
         self.assertEqual(len(pages), 2)
         for page in pages:
             self.assertTrue(page['jpeg'].startswith('/9j/'))

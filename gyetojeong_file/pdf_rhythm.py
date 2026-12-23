@@ -352,7 +352,8 @@ def save_workbook(path, systems, order=None, locations=None):
                 duration.value += length
                 continue
             if locations is not None:
-                locations.append((system["page"], system["system"], event["x"]))
+                locations.append((system["page"], system["system"], event["x"],
+                                  event["y"], event.get("written"), event.get("alter", 0)))
             if event["kind"] == "rest":
                 name, octave, sign = "쉼", None, None
             else:

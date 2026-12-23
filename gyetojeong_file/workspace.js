@@ -61,6 +61,7 @@ function renderWorkspace() {
   const bar = bars[ordinal];
   const key = source?.points?.[bar.index]?.[0];
   pageViewer.sync(bars, ordinal, key);
+  renderPins(bar, key);
   const strip = $('#staffStrip');
   $('#staffView').hidden = workspace.fullPage || !source?.images?.[key];
   if (source?.images?.[key]) {
@@ -97,4 +98,107 @@ function renderWorkspace() {
     else if (!missing && pending.has(index)) element(button, 'small', '확인 필요');
     button.onclick = () => editNote(index);
   });
+}
+
+// A point describes the printed note. Edits only change the shared event.
+$('#pinsOn').onchange = renderWorkspace;
+function renderPins(bar, staffKey) {
+  const full = workspace.fullPage;
+  const layer = $(full ? '#pagePins' : '#stripPins');
+  $('#pagePins').replaceChildren();
+  $('#stripPins').replaceChildren();
+  const help = $('#pinHelp');
+  help.hidden = true;
+  if (!source?.staves) return;
+  const page = source.pages?.[workspace.page];
+  const seen = new Set();
+  function add(i, active) {
+    const [key, x, printed, bottom, alter] = source.points[i];
+    const event = events[i], staff = source.staves[key];
+    if (printed == null || event.pitch == null || !staff) return;
+    const [number, system] = key.split('-');
+    if (full ? Number(number) !== workspace.page+1 : key !== staffKey) return;
+    const anchor = page?.anchors[system];
+    if (full && !anchor?.[3]) return;
+    const id = key+':'+x;
+    if (seen.has(id)) return;
+    seen.add(id); // Prefer the selected occurrence of a repeated passage.
+    help.hidden = false;
+    if (!$('#pinsOn').checked) return;
+    const midiAt = step => staffPitch(step, staff.key, step === printed ? alter : undefined);
+    let step = printed;
+    if (midiAt(step) !== event.pitch) {
+      // A pitch set in the dialog may have no spelling in this key.
+      const estimate = printed + Math.round((event.pitch-midiAt(printed))*7/12);
+      step = [estimate,estimate-1,estimate+1].find(s=>midiAt(s)===event.pitch) ?? estimate;
+    }
+    const gap = full ? anchor[3] : staff.gap;
+    const base = full ? anchor[1]+2*gap : staff.top+4*gap;
+    function position(s) {
+      let left = full ? anchor[0]+anchor[2]*x/100 : x/100;
+      let top = base-(s-bottom)*gap/2;
+      if (full && anchor[4]) {
+        // Undo the two shears in scan_cleanup.straighten in reverse order.
+        const tilt = Math.tan(anchor[4]*Math.PI/180), aspect = anchor[5];
+        left += (.5-top)*tilt/(1+tilt*tilt)/aspect;
+        top += (left-.5)*tilt*aspect;
+      }
+      pin.style.left = left*100+'%';
+      pin.style.top = top*100+'%';
+    }
+    const pin = element(layer, 'button');
+    pin.className = 'notePin'+(active ? ' active' : '');
+    pin.dataset.event = i;
+    position(step);
+    pin.style.setProperty('--size', full ? 'clamp(9px,1.55cqw,34px)' : 'clamp(10px,1.8cqw,28px)');
+    const label = pitch => pitchName(pitch)+(shift ? ' → '+pitchName(pitch+shift) : '');
+    pin.title = (event.measure ?? '')+'마디 · '+label(event.pitch);
+    pin.setAttribute('aria-label', pin.title+' 편집');
+    // After a touch drag, a synthetic click can land on a newly rendered pin.
+    // Only accept taps that began here, or keyboard / accessibility activation.
+    let drag, moved = false, pressed = false;
+    pin.onclick = e => {
+      if ((pressed && !moved) || !e.detail) editNote(i);
+      pressed = false;
+    };
+    pin.onpointerdown = e => {
+      if (!e.isPrimary || e.button !== 0) return;
+      stopPractice();
+      pressed = true;
+      moved = false;
+      pin.setPointerCapture(e.pointerId);
+      const pixels = layer.parentElement.getBoundingClientRect().height*gap/2;
+      drag = {start:e.clientY, pixels:Math.max(5,pixels), pitch:event.pitch};
+    };
+    pin.onpointermove = e => {
+      if (!drag || !pin.hasPointerCapture(e.pointerId)) return;
+      const dy = drag.start-e.clientY;
+      if (!moved && Math.abs(dy)<4) return;
+      moved = true;
+      const dest = step+Math.round(dy/drag.pixels);
+      const pitch = dest===step ? event.pitch : midiAt(dest);
+      if (pitch<0 || pitch>127) return;
+      drag.pitch = pitch;
+      position(dest);
+      pin.dataset.name = label(pitch);
+      pin.classList.add('moving');
+    };
+    pin.onlostpointercapture = () => {
+      drag = null;
+      position(step);
+      pin.classList.remove('moving');
+    };
+    pin.onpointerup = e => {
+      if (!drag || !pin.hasPointerCapture(e.pointerId)) return;
+      const pitch = drag.pitch;
+      drag = null;
+      if (!moved || pitch === event.pitch) return;
+      historyStack.push([i,event,0,source.points[i]]);
+      events[i] = {...event, pitch, checked:true};
+      selectEventBar(i);
+      redraw();
+    };
+  }
+  bar.notes.forEach((_,j)=>add(bar.index+j,true));
+  events.forEach((_,i)=>add(i,false));
 }

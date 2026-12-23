@@ -13,7 +13,7 @@ function setScoreLength(length, offset) {
   cells = main.querySelectorAll('.beat');
   const min = pickupUnits ? 0 : 1;
   const max = starts ? min + starts.length - 2 : Math.max(min, Math.ceil((length - pickupUnits) / barUnits));
-  const full = !lastBar.max || lastBar.value === lastBar.max;
+  const full = !lastBar.value || !lastBar.max || lastBar.value === lastBar.max;
   for (const field of [firstBar, lastBar]) {
     field.min = min;
     field.max = max;

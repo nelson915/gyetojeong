@@ -302,6 +302,13 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     page.wait_for_function("!document.querySelector('#submit').disabled")
     assert not page.inner_text('#status'), page.inner_text('#status')
     editor.locator('#workflow').select_option('manual')
+    assert editor.locator('#stripPins .notePin').count() == 5
+    editor.locator('#stripPins .notePin').first.click()
+    assert editor.locator('#pitch').input_value() == '65'
+    editor.locator('#cancel').click()
+    editor.locator('#pinsOn').uncheck()
+    assert editor.locator('.notePin').count() == 0
+    editor.locator('#pinsOn').check()
     editor.locator('#togglePage').click()
     assert editor.locator('#pageList option').count() == 2
     state = json.loads(editor.locator("#state").text_content())
@@ -325,10 +332,29 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
         restored = browser.new_page()
         restored.set_content(html)
         assert restored.locator('#togglePage').is_visible() == include
+        assert restored.locator('#toBar').input_value() == restored.locator('#toBar').get_attribute('max')
         if include:
             restored.locator('#pageImage').evaluate('img=>img.decode()')
             assert restored.locator('#pageList').input_value() == '1'
             assert restored.locator('#pageScale').inner_text() == '125%'
+            pin = restored.locator('#pagePins .notePin.active').first
+            assert restored.locator('.notePin').count() == 5
+            assert 'F4' in pin.get_attribute('title')
+            box = pin.bounding_box()
+            x = box['x'] + box['width']/2
+            y = box['y'] + box['height']/2
+            step = restored.locator('#pageImage').bounding_box()['height'] * 5/220
+            restored.mouse.move(x, y)
+            restored.mouse.down()
+            restored.mouse.move(x, y-step, steps=5)
+            restored.mouse.up()
+            assert 'G4' in pin.get_attribute('title')
+            assert pin.get_attribute('title').split()[-1] in restored.locator('#eventList button').first.inner_text()
+            restored.locator('#reset').click()
+            assert 'G4' in restored.locator('#eventList button').first.inner_text()
+            assert not restored.locator('#editor').is_visible()
+            restored.locator('#undo').click()
+            assert 'F4' in pin.get_attribute('title')
         restored.close()
     editor.locator('#home').click()
     page.wait_for_selector('iframe', state='detached')

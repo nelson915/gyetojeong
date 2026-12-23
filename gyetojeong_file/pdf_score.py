@@ -115,7 +115,8 @@ def page_previews(count, render, systems=()):
                     staff = system['staff']
                     anchors[str(system['system'])] = [
                         staff['left']/width, (staff['top']+2*staff['gap'])/height,
-                        (staff['right']-staff['left'])/width]
+                        (staff['right']-staff['left'])/width,
+                        staff['gap']/height, system.get('correction', 0), width/height]
             pages.append(dict(jpeg=base64.b64encode(jpeg).decode('ascii'), anchors=anchors))
         except Exception:
             # A preview renderer failure must not discard the recognized music.
@@ -164,11 +165,23 @@ def staff_images(path, systems, locations):
 
 def source_points(images, positions, locations, systems=()):
     points = []
-    for page, number, x in locations:
+    staves, tops = {}, {}
+    for system in systems:
+        key = f"{system['page']}-{system['system']}"
+        top, gap = positions[key][3:] or (5/14, 1/14)
+        tops[key] = system['staff']['top']
+        staves[key] = dict(top=top, gap=gap, key=system['key'])
+    for page, number, x, *notation in locations:
         key = f"{page}-{number}"
         left, width, gap = positions[key][:3]
         points.append([key, round(100*(x+.7*gap-left)/width, 3)])
-    source = dict(images=images, points=points)
+        if notation and notation[1]:
+            y, written, alter = notation
+            # Diatonic index from C4, independent of clef and playback transposition.
+            step = (int(written[1:])-4)*7 + 'CDEFGAB'.index(written[0])
+            bottom = step - round(2*(4-(y-tops[key])/gap))
+            points[-1].extend([step, bottom, alter])
+    source = dict(images=images, points=points, staves=staves)
     for system in systems:
         for bar in system["measures"]:
             if "unread" not in bar:
