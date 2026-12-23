@@ -156,6 +156,25 @@ dialog p {color:#476560; font-size:13px}
 #workspace button,#workspace select {border:1px solid #bed0c9}
 #workspace select {max-width:100%}
 #workspace p {color:#465d57;line-height:1.6;margin:10px 0}
+#workspace #togglePage {background:#e5f2ed;color:#155346;font-weight:600}
+#workspace #togglePage[aria-pressed=true] {background:#155346;color:white}
+#pageTools {background:#e9efeb;border-radius:9px 9px 0 0;padding:9px}
+#pageTools button,#pageTools select {padding:7px 10px}
+#pageTools .zoom {display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-left:auto}
+#pageScale {min-width:48px;text-align:center;font-variant-numeric:tabular-nums}
+#pageWindow {height:clamp(260px,46vh,680px);overflow:auto;background:#d7dfda;overscroll-behavior:contain;
+  border:1px solid #cad6d0;border-radius:0 0 9px 9px;cursor:grab;user-select:none;touch-action:pan-x pan-y pinch-zoom}
+#pageWindow.dragging {cursor:grabbing}
+#pageImage {display:block;margin:auto;max-width:none;box-shadow:0 1px 7px #15282035}
+#sharePages {font-size:13px;color:#465d57;cursor:pointer}
+#sharePages:not([hidden]) {display:block;margin-top:12px}
+#sharePages input {vertical-align:middle;accent-color:#155346}
+@media screen and (max-width:600px) {
+ #workspace {padding:10px}
+ #workspace .tools {gap:5px}
+ #workspace button,#workspace select {padding:8px}
+ #pageTools .zoom {margin-left:0}
+}
 #staffView {position:relative;background:white}
 #staffStrip {display:block;width:100%}
 #noteRange {position:absolute;bottom:0;height:4px;border-radius:3px;background:#227962}
@@ -201,13 +220,33 @@ dialog p {color:#476560; font-size:13px}
 <select id="measureList" aria-label="편집할 마디"></select>
 <button id="nextMeasure" aria-label="다음 마디">›</button>
 <button id="pendingMeasure">다음 확인 마디</button>
+<button id="togglePage" aria-controls="pageViewer" aria-pressed="false" hidden>전체 악보</button>
 <button id="autoView">정간보 보기</button>
 </div>
 <p id="measureInfo" role="status"></p>
+<div id="pageViewer" hidden>
+<div class="tools" id="pageTools">
+<button id="prevPage" aria-label="이전 쪽">‹</button>
+<select id="pageList" aria-label="원본 쪽 선택"></select>
+<button id="nextPage" aria-label="다음 쪽">›</button>
+<button id="locateBar">현재 마디</button>
+<div class="zoom">
+<button id="zoomOut" aria-label="원본 축소">−</button>
+<span id="pageScale" aria-live="polite"></span>
+<button id="zoomIn" aria-label="원본 확대">＋</button>
+<button id="fitWidth">폭 맞춤</button>
+<button id="fitPage">한 쪽 보기</button>
+</div>
+</div>
+<div id="pageWindow" tabindex="0" role="region" aria-label="원본 악보 보기">
+<img id="pageImage" draggable="false" alt="원본 악보">
+</div>
+</div>
 <div id="staffView" hidden><img id="staffStrip" alt="선택한 마디가 있는 원본 오선">
 <div id="noteRange" aria-hidden="true"></div></div>
 <p>아래 음표나 쉼표를 눌러 고치세요. 수정하면 정간보와 재생에 바로 반영돼요.</p>
 <div id="eventList"></div>
+<label hidden id="sharePages"><input type="checkbox" id="includePages"> 편집본 HTML에 원본 전체 페이지 포함</label>
 </div>
 <main>@PAGES@</main>
 <dialog id="editor" aria-labelledby="heading">
@@ -268,7 +307,8 @@ dialog p {color:#476560; font-size:13px}
 const tables = @TABLES@;
 const $ = selector => document.querySelector(selector);
 const state = JSON.parse($('#state').textContent);
-const {events, source} = state;
+const {events} = state;
+const source = state.source?.points ? state.source : null;
 const isMissing = event => event.pitch === null && !event.checked &&
   source?.missing?.includes(String(event.measure));
 let questions = [];
@@ -701,7 +741,15 @@ $('#save').onclick = () => {
   state.instrument = flute.value;
   state.shift = shift;
   const copy = document.documentElement.cloneNode(true);
-  copy.querySelector('#state').textContent = JSON.stringify(state).replace(/</g, '\\u003c');
+  const saved = {...state};
+  if (state.source?.pages && !$('#includePages').checked) {
+    saved.source = {...state.source, pages:undefined};
+    saved.workspace = {...workspace, fullPage:false};
+  }
+  copy.querySelector('#pageImage').removeAttribute('src');
+  copy.querySelector('#pageList').replaceChildren();
+  copy.querySelector('#pageViewer').hidden = true;
+  copy.querySelector('#state').textContent = JSON.stringify(saved).replace(/</g, '\\u003c');
   copy.querySelector('#staffStrip').removeAttribute('src');
   copy.querySelector('#eventList').replaceChildren();
   copy.querySelector('#measureList').replaceChildren();
@@ -723,6 +771,7 @@ $('#save').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 };
 @CORRECTIONS@
+@VIEWER@
 @WORKSPACE@
 redraw();
 document.body.classList.add('ready');

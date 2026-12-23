@@ -53,7 +53,16 @@ async function openImage(buffer) {
     const pixels=new Uint8Array(width*height);
     for(let i=0,j=0;i<pixels.length;i++,j+=4)
       pixels[i]=(77*rgba[j]+150*rgba[j+1]+29*rgba[j+2])>>8;
-    return {count:()=>1, raster:()=>({pixels,width,scale:1})};
+    // Retain a bounded, correctly oriented color preview, without EXIF data.
+    const reader = {count:()=>1, raster:()=>({pixels,width,scale:1})};
+    try {
+      const blob = await canvas.convertToBlob({type:'image/jpeg', quality:.88});
+      const jpegBytes = new Uint8Array(await blob.arrayBuffer());
+      reader.preview = ()=>({width,height,jpeg:jpegBytes});
+    } catch {
+      // The grayscale raster is still usable if the browser cannot encode JPEG.
+    }
+    return reader;
   } finally {bitmap.close();}
 }
 

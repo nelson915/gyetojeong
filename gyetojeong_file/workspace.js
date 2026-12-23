@@ -60,8 +60,9 @@ function renderWorkspace() {
 
   const bar = bars[ordinal];
   const key = source?.points?.[bar.index]?.[0];
+  pageViewer.sync(bars, ordinal, key);
   const strip = $('#staffStrip');
-  $('#staffView').hidden = !source?.images?.[key];
+  $('#staffView').hidden = workspace.fullPage || !source?.images?.[key];
   if (source?.images?.[key]) {
     strip.src = 'data:image/png;base64,'+source.images[key];
     // Underline the recognized onsets, not guessed barline positions.

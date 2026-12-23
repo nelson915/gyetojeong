@@ -99,6 +99,43 @@ def annotate(path, systems):
                     annotate_system(system, spans, glyphs, rects, words)
 
 
+def page_previews(count, render, systems=()):
+    """Bound total embedded JPEG size, keeping every page or none on failure."""
+    pages = []
+    for index in range(count):
+        try:
+            width, height, jpeg = render(index, 1600, 2200)
+            if len(jpeg) > 20_000_000 // count:
+                width, height, jpeg = render(index, 1000, 1400)
+            if not jpeg or len(jpeg) > 20_000_000 // count:
+                return []
+            anchors = {}
+            for system in systems:
+                if system['page'] == index+1:
+                    staff = system['staff']
+                    anchors[str(system['system'])] = [
+                        staff['left']/width, (staff['top']+2*staff['gap'])/height,
+                        (staff['right']-staff['left'])/width]
+            pages.append(dict(jpeg=base64.b64encode(jpeg).decode('ascii'), anchors=anchors))
+        except Exception:
+            # A preview renderer failure must not discard the recognized music.
+            return []
+    return pages
+
+
+def document_previews(doc, systems=()):
+    import pymupdf
+
+    def render(index, max_width, max_height):
+        page = doc[index]
+        w, h = page.rect.width, page.rect.height
+        scale = min(max_width/w, max_height/h)
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale))
+        return w, h, pix.tobytes('jpeg', jpg_quality=86)
+
+    return page_previews(len(doc), render, systems)
+
+
 def staff_images(path, systems, locations):
     """반복 구간은 같은 오선 이미지를 공유하고 각 음의 가로 위치만 기록한다."""
     import pymupdf
@@ -120,7 +157,9 @@ def staff_images(path, systems, locations):
             images[key] = base64.b64encode(image.tobytes("png")).decode("ascii")
             positions[key] = (image.x/2, image.width/2, gap, (top-image.y/2)*2/image.height,
                               gap*2/image.height)
-    return source_points(images, positions, locations, systems)
+        source = source_points(images, positions, locations, systems)
+        source['pages'] = document_previews(doc, systems)
+        return source
 
 
 def source_points(images, positions, locations, systems=()):

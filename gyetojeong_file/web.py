@@ -43,7 +43,12 @@ def preview(path, options):
                 from gyetojeong_file.scan import recognize
             except ImportError as exc:
                 raise ValueError("이미지 인식에는 requirements-scan.txt와 Audiveris가 필요합니다.") from exc
+            import pymupdf
+            from gyetojeong_file.pdf_score import document_previews
+            original = path
             path, source = recognize(path, full_page=piano)
+            with pymupdf.open(original) as doc:
+                source = dict(source or {}, pages=document_previews(doc))
         book = musicxml.generate(path, part=options.get("part") or None, source=source,
                                  staff=int(mode) if piano else None,
                                  voice=options.get("voice") if piano else None, **settings)

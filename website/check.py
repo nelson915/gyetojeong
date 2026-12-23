@@ -296,6 +296,42 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     editor.locator('#home').click()
     page.wait_for_selector('iframe', state='detached')
     page.set_viewport_size({'width': 390, 'height': 844})
+    page.set_input_files('#file', dict(name='pages.pdf', mimeType='application/pdf',
+                                       buffer=pixel_score(raster=True, count=2)))
+    page.click('#submit')
+    page.wait_for_function("!document.querySelector('#submit').disabled")
+    assert not page.inner_text('#status'), page.inner_text('#status')
+    editor.locator('#workflow').select_option('manual')
+    editor.locator('#togglePage').click()
+    assert editor.locator('#pageList option').count() == 2
+    state = json.loads(editor.locator("#state").text_content())
+    assert editor.locator('#prevPage').is_disabled()
+    editor.locator('#nextPage').click()
+    assert editor.locator('#nextPage').is_disabled()
+    assert '2쪽' in editor.locator('#measureInfo').inner_text()
+    editor.locator('#prevMeasure').click()
+    assert editor.locator('#pageList').input_value() == '0'
+    editor.locator('#nextMeasure').click()
+    assert editor.locator('#pageList').input_value() == '1'
+    editor.locator('#pageImage').evaluate('img=>img.decode()')
+    editor.locator('#zoomIn').click()
+    assert editor.locator('#pageScale').inner_text() == '125%'
+    for include in (False, True):
+        editor.locator('#includePages').set_checked(include)
+        with page.expect_download() as saved:
+            editor.locator('#save').click()
+        html = saved.value.path().read_text()
+        assert (state['source']['pages'][0]['jpeg'] in html) == include
+        restored = browser.new_page()
+        restored.set_content(html)
+        assert restored.locator('#togglePage').is_visible() == include
+        if include:
+            restored.locator('#pageImage').evaluate('img=>img.decode()')
+            assert restored.locator('#pageList').input_value() == '1'
+            assert restored.locator('#pageScale').inner_text() == '125%'
+        restored.close()
+    editor.locator('#home').click()
+    page.wait_for_selector('iframe', state='detached')
     webp = page.evaluate('''async png => {
         const image = new Image();
         image.src = 'data:image/png;base64,' + png;
@@ -323,6 +359,12 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
         assert [(n['pitch'], n['ticks']) for n in state['events']] == [(67, 4)]*4
         editor.locator('span[data-index]').first.click()
         assert editor.locator('#original img').evaluate('(img)=>img.naturalWidth') > 0
+        editor.locator('#cancel').click()
+        editor.locator('#workflow').select_option('manual')
+        editor.locator('#togglePage').click()
+        editor.locator('#pageImage').evaluate('img=>img.decode()')
+        assert editor.locator('#nextPage').is_disabled()
+        assert editor.locator('body').evaluate('el=>el.scrollWidth<=innerWidth')
         page.go_back()
         page.wait_for_selector('iframe', state='detached')
     page.set_input_files('#file', dict(name='voices.png', mimeType='image/png',
@@ -383,6 +425,12 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
         assert [(n['pitch'], n['ticks']) for n in state['events']] == [(67, 4)]*4
         editor.locator('span[data-index]').first.click()
         assert editor.locator('#original img').evaluate('(img)=>img.naturalWidth') > 0
+        editor.locator('#cancel').click()
+        editor.locator('#workflow').select_option('manual')
+        editor.locator('#togglePage').click()
+        editor.locator('#pageImage').evaluate('img=>img.decode()')
+        assert editor.locator('#nextPage').is_disabled()
+        assert editor.locator('body').evaluate('el=>el.scrollWidth<=innerWidth')
         page.go_back()
         page.wait_for_selector('iframe', state='detached')
     page.set_input_files('#file', dict(name='invalid.png', mimeType='image/png', buffer=b'bad'))

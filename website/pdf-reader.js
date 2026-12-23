@@ -104,6 +104,18 @@ export function openScorePDF(buffer) {
   let page;
   return {
     count:()=>doc.needsPassword() ? -1 : doc.countPages(),
+    preview(i, maxWidth, maxHeight) {
+      const original = doc.loadPage(i);
+      try {
+        const [x,y,r,b] = original.getBounds();
+        const width = r-x, height = b-y;
+        const ratio = Math.min(maxWidth/width, maxHeight/height);
+        const pix = original.toPixmap(mu.Matrix.scale(ratio,ratio),mu.ColorSpace.DeviceRGB);
+        try {
+          return {width, height, jpeg:pix.asJPEG(86)};
+        } finally { pix.destroy(); }
+      } finally { original.destroy(); }
+    },
     raster(i) {
       page?.destroy();
       page=doc.loadPage(i);

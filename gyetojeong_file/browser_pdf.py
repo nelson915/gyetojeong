@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 from gyetojeong_file.scan_cleanup import image_clip
 from gyetojeong_file.pdf_notes import extract_pages
-from gyetojeong_file.pdf_score import annotate_system, assemble, read_pdf, source_points
+from gyetojeong_file.pdf_score import annotate_system, assemble, read_pdf, source_points, page_previews
 
 
 INK_MASK = bytes(255 if i == ord("1") else 0 for i in range(256))
@@ -91,7 +91,17 @@ def convert_pdf(reader, path, options):
     else:
         systems = read_pdf(lambda: extract_pages(pages(reader), capture), raster_score,
                            options.get("pdfDraft") == "auto")
-    book = assemble(path, systems, lambda points: source_points(images, positions, points, systems),
+
+    def preview(index, width, height):
+        page = reader.preview(index, width, height)
+        return page.width, page.height, bytes(page.jpeg.to_py())
+
+    def make_source(points):
+        source = source_points(images, positions, points, systems)
+        source['pages'] = page_previews(reader.count(), preview, systems)
+        return source
+
+    book = assemble(path, systems, make_source,
                     options["instrument"], int(options["shift"]), options["title"],
                     draft=options.get("pdfDraft") == "1", auto=options.get("pdfDraft") == "auto")
     return book.with_name(book.stem + "_정간보.html").read_bytes()

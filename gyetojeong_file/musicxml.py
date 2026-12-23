@@ -275,7 +275,7 @@ def generate(path, part=None, instrument="정악", shift=0, title=None, pdf=True
     rows, pickup = parse_part(root, part, staff, voice, reviews=reviews)
     if source:
         reviews.update(source.get("reviews", {}))
-    if source and len(source["points"]) != len(rows):
+    if source and "points" in source and len(source["points"]) != len(rows):
         raise ValueError("음표와 원본 위치 수가 다릅니다. MusicXML을 확인하세요.")
     selected = next(p for p in root.findall("part") if not part or p.get("id") == part)
     meter = score_meter(selected)

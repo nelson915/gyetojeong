@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -5,6 +6,7 @@ from tempfile import TemporaryDirectory
 import pymupdf
 
 from gyetojeong_file.pdf_pixels import extract_file, read_page
+from gyetojeong_file.pdf_score import page_previews
 from gyetojeong_file.web import preview
 
 
@@ -183,6 +185,20 @@ class PixelReader(unittest.TestCase):
         result = preview(self.path, dict(pdfDraft='auto'))
         self.assertIn('그림 판독으로 다시'.encode(), result)
         self.assertIn('2/4박자'.encode(), result)
+        state = json.loads(result.split(b'id="state">', 1)[1].split(b'</script>', 1)[0])
+        pages = state['source']['pages']
+        self.assertEqual(len(pages), 2)
+        for page in pages:
+            self.assertTrue(page['jpeg'].startswith('/9j/'))
+            self.assertAlmostEqual(page['anchors']['1'][1], 100/220, delta=.02)
+
+    def test_page_preview_failure_keeps_page_numbers_intact(self):
+        def render(index, width, height):
+            if index:
+                raise ValueError('unreadable preview')
+            return width, height, b'first'
+
+        self.assertEqual(page_previews(2, render), [])
 
     def test_retry_only_faded_bar(self):
         pix = pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.Pixmap(piano_picture('png')))
