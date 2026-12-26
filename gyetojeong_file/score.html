@@ -50,19 +50,44 @@ dialog p {color:#476560; font-size:13px}
 .actions {display:flex; justify-content:flex-end; gap:8px; margin-top:22px}
 .actions button {padding:10px 24px; background:#e8f1ee}
 .actions button[type=submit] {background:#163b35; color:white}
-#original {position:relative; margin:18px 0; border:1px solid #ccd7d3}
+#original {position:relative; border:1px solid #ccd7d3}
 #original img {width:100%; display:block}
 #original div {position:absolute; inset:0 auto 0 0; transform:translateX(-50%); width:1.6%; background:#ffac2180; border-bottom:3px solid #ba5900}
-#editor.repair {width:min(1040px,96vw)}
-#editor.repair .compare {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px}
+#editor.withStaff {width:min(1040px,96vw)}
+#editor.withStaff .compare {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px}
 .compare > div {min-width:0}
-#original {overflow:hidden}
+#original {overflow:hidden;margin:8px auto 12px;border-radius:8px}
+#staffTools:not([hidden]),#keyTools {display:flex;align-items:center;gap:6px;font-size:13px}
+#staffTools b,#keyTools b {margin-right:auto}
+#zoom,#keyTools button {background:#edf4f1;padding:7px 10px;white-space:nowrap}
+#keyTools button:hover,#zoom:hover {background:#d6e9e2}
+#keyTools #rest[aria-pressed=true] {background:#155346;color:white}
+#piano {display:flex;position:relative;height:104px;margin:8px 0 14px;isolation:isolate}
+#piano button {font:600 13px sans-serif;display:flex;align-items:end;justify-content:center;
+  padding:0 0 9px;flex:1;min-width:0;border:1px solid #94aba5;border-radius:0 0 6px 6px;
+  box-shadow:inset 0 -4px #163b3515;touch-action:manipulation}
+#piano .black {position:absolute;z-index:1;transform:translateX(-50%);width:10%;height:61%;
+  background:#213934;color:white;border-color:#162c28;font-size:12px;box-shadow:0 3px 4px #112b2633}
+#piano button:focus-visible {outline:3px solid #d76b18;outline-offset:-4px}
+#piano button[aria-pressed=true] {background:#14715c;color:white;border-color:#07503e}
+#piano button:active {background:#f6d49b;color:#163b35}
+#editor .actions {margin-top:12px}
+#editHelp {margin-bottom:0}
+@media (max-width:480px) {
+ #keyTools button {padding:8px 6px}
+ #piano .black {font-size:11px}
+ #piano {height:94px}
+ #editor .actions {position:sticky;bottom:-14px;background:white;padding:10px 0;
+   border-top:1px solid #d6e4dd;z-index:2}
+ #editor #location,#editor #reason {margin:6px 0}
+ #editor h2 {font-size:18px}
+}
 #original div {pointer-events:none}
-.repair #original {margin:10px 0;border-radius:8px}
-.repair #original img {cursor:crosshair}
+
+#original.readable img {cursor:crosshair}
 .repair #original div {width:3px;background:#c46116}
 .repair #original div[hidden] {display:none}
-.repair .fields {gap:8px;grid-template-columns:1.6fr 1fr 1fr}
+#editor .fields {gap:8px;grid-template-columns:1.6fr 1fr 1fr}
 .repair #fingers {margin:10px 0}
 .repair .actions {flex-wrap:wrap;margin-top:10px}
 .repair .actions button {padding:10px 14px}
@@ -80,8 +105,8 @@ dialog p {color:#476560; font-size:13px}
 #edit #continue {background:#163b35;color:white}
 .repair #edit #apply {background:#e8f1ee;color:#163b35}
 @media screen and (max-width:820px) {
- #editor.repair .compare {display:block}
- .repair #original {max-height:32vh;overflow-y:auto}
+ #editor.withStaff .compare {display:block}
+ #editor #original {max-height:30vh;overflow-y:auto}
  .repair #location,.repair #reason {margin:6px 0}
  .repair #listen {margin-left:0}
  .repair .actions button {padding:9px}
@@ -309,12 +334,20 @@ dialog p {color:#476560; font-size:13px}
 <p id="location"></p>
 <p id="reason" hidden></p>
 <div class="compare"><div>
+<div id="staffTools" hidden><b id="barTitle"></b><button type="button" id="zoom">오선 전체</button></div>
 <div id="repairTools" hidden>
-<button type="button" id="zoom">오선 전체</button>
 <button type="button" id="backNote">직전 입력 취소</button>
 <p>원본 음표의 머리를 누르면 조표를 반영해요. 임시표는 실음에서 직접 조정하세요.</p>
 </div>
 <div id="original" hidden><img alt="원본 오선보"><div></div></div>
+<div id="keyTools">
+<b>실음 건반</b>
+<button type="button" id="octaveDown" aria-label="한 옥타브 아래 건반">−</button>
+<span id="octaveRange" aria-live="polite"></span>
+<button type="button" id="octaveUp" aria-label="한 옥타브 위 건반">＋</button>
+<button type="button" id="rest">△ 쉼표</button>
+</div>
+<div id="piano" role="group" aria-label="실음 선택 및 듣기"></div>
 <div id="barNotes" hidden aria-label="채운 음과 남은 박"></div>
 </div><div>
 <div class="fields">
@@ -325,7 +358,7 @@ dialog p {color:#476560; font-size:13px}
 <div id="pitchTools" hidden>
 <button type="button" id="lower">♭ 반음 내리기</button>
 <button type="button" id="higher">♯ 반음 올리기</button>
-<button type="button" id="rest">△ 쉼표</button>
+
 </div>
 <div id="durations" hidden aria-label="길이 선택"></div>
 <p id="balance" role="status" hidden></p>
@@ -532,11 +565,18 @@ function redraw() {
 }
 
 const original = $('#original img'), marker = $('#original div');
-let repair, point, repairStep;
+let repair, point, repairStep, barView;
 function showBar(zoom) {
-  const margin = .012;
-  const left = zoom ? Math.max(0, repair.left-margin) : 0;
-  const width = zoom ? Math.min(1, repair.right+margin)-left : 1;
+  zoom = zoom && !!barView;
+  const margin = .008;
+  const left = zoom ? Math.max(0, barView.left-margin) : 0;
+  const width = zoom ? Math.min(1, barView.right+margin)-left : 1;
+  // Keep even a narrow pickup completely visible without stretching the staff.
+  original.onload = () => {
+    const aspect = width*original.naturalWidth/original.naturalHeight;
+    $('#original').style.maxWidth = 'min('+aspect*235+'px,'+aspect*29+'vh)';
+  };
+  if (original.complete && original.naturalWidth) original.onload();
   original.style.width = 100/width+'%';
   original.style.marginLeft = -100*left/width+'%';
   marker.hidden = point == null;
@@ -546,13 +586,14 @@ function showBar(zoom) {
 }
 $('#zoom').onclick = () => showBar($('#zoom').getAttribute('aria-pressed') !== 'true');
 original.onclick = e => {
-  if (!repair) return;
+  if (!barView) return;
   const box = original.getBoundingClientRect();
   const x = (e.clientX-box.left)/box.width;
-  if (x < repair.left || x > repair.right) return;
-  const step = (repair.bottom ?? 2) + Math.round(2*(4-((e.clientY-box.top)/box.height-repair.top)/repair.gap));
-  pitch.value = String(staffPitch(step, repair.key));
-  pitch.onchange();
+  if (x < barView.left || x > barView.right) return;
+  const bottom = source.points[selected][3] ?? barView.bottom ?? 2;
+  const step = bottom + Math.round(2*(4-((e.clientY-box.top)/box.height-barView.top)/barView.gap));
+  choosePitch(staffPitch(step, barView.key));
+  if (!repair) return;
   repairStep = step;
   point = x*100;
   showBar($('#zoom').getAttribute('aria-pressed') === 'true');
@@ -595,7 +636,11 @@ function setupRepair(event) {
   $('#apply').textContent = repair ? '적용 후 닫기' : '적용';
   $('#durations').replaceChildren();
   $('#barNotes').replaceChildren();
-  showBar(!!repair);
+  editor.classList.toggle('withStaff', !!source);
+  $('#staffTools').hidden = !barView;
+  $('#barTitle').textContent = event.measure+'마디 · 오선을 눌러 음 선택';
+  $('#original').classList.toggle('readable',!!barView);
+  if (source) showBar(true);
   if (!repair) return;
   const available = Math.round(event.ticks*6);
   for (const units of [...new Set([6,8,12,18,24,36,48,available])]) {
@@ -617,7 +662,7 @@ function setupRepair(event) {
 function editNote(index) {
   stopPreview();
   repair = isMissing(events[index]) && source.repair?.[events[index].measure];
-  point = repairStep = null;
+  point = repairStep = barView = null;
   stopPractice();
   selected = index;
   if (workspace.mode === 'manual') selectEventBar(index);
@@ -633,6 +678,10 @@ function editNote(index) {
   if (source) {
     const [key, position] = source.points[index];
     const [page, system] = key.split('-');
+    const staff = source.staves?.[key];
+    const bounds = staff?.bars?.[event.measure];
+    if (repair) barView = repair;
+    else if (bounds && bounds[1]>bounds[0]) barView = {...staff,left:bounds[0],right:bounds[1]};
     where += ' · '+page+'쪽 '+system+'단';
     $('#original').hidden = false;
     $('#original img').src = 'data:image/png;base64,'+source.images[key];
@@ -652,10 +701,12 @@ function editNote(index) {
   lyric.value = event.lyric;
   lyric.disabled = pitch.value === '';
   showFingering();
+  const nearby = events[index-1]?.pitch ?? events[index+1]?.pitch ?? 60;
+  showKeys(Math.floor(((event.pitch ?? nearby)+shift)/12)*12);
   setupRepair(event);
   if (!editor.open) editor.showModal();
+  editor.scrollTop = 0;
   if (repair) {
-    editor.scrollTop = 0;
     const crop = $('#original');
     crop.scrollTop = (crop.scrollHeight-crop.clientHeight)/2;
   }
@@ -673,28 +724,77 @@ main.onkeydown = e => {
 };
 $('#lower').onclick = () => { pitch.value = Number(pitch.value)-1; pitch.onchange(); };
 $('#higher').onclick = () => { pitch.value = Number(pitch.value)+1; pitch.onchange(); };
+let keyBase;
+function showKeys(base) {
+  keyBase = base;
+  $('#octaveDown').disabled = base <= shift;
+  $('#octaveUp').disabled = base+12 > 127+shift;
+  $('#octaveRange').textContent = pitchName(base)+' – '+pitchName(base+11);
+  const piano = $('#piano');
+  piano.replaceChildren();
+  let whites = 0;
+  for (let i=0; i<12; i++) {
+    const actual = base+i, note = actual-shift;
+    const key = element(piano,'button',pitchName(actual));
+    key.type = 'button';
+    if ([1,3,6,8,10].includes(i)) {
+      key.className = 'black';
+      key.style.left = whites*100/7+'%';
+    } else whites++;
+    key.disabled = note<0 || note>127;
+    key.value = note;
+    key.onclick = ()=>choosePitch(note);
+  }
+  highlightPitch();
+}
+function highlightPitch() {
+  for (const key of $('#piano').children)
+    key.setAttribute('aria-pressed',String(key.value===pitch.value));
+  $('#rest').setAttribute('aria-pressed',String(!pitch.value));
+}
+function choosePitch(note) {
+  if (note<0 || note>127) return;
+  pitch.value = note;
+  pitch.onchange();
+  playPreview(true);
+}
+$('#octaveDown').onclick = ()=>showKeys(keyBase-12);
+$('#octaveUp').onclick = ()=>showKeys(keyBase+12);
 $('#rest').onclick = () => { pitch.value = ''; pitch.onchange(); };
-pitch.onchange = () => { balance(); showFingering(); ornament.disabled = lyric.disabled = pitch.value === ''; };
+pitch.onchange = () => {
+  stopPreview();
+  balance();
+  showFingering();
+  ornament.disabled = lyric.disabled = pitch.value === '';
+  const base = pitch.value ? Math.floor((Number(pitch.value)+shift)/12)*12 : keyBase;
+  if (base !== keyBase) showKeys(base);
+  else highlightPitch();
+};
 let audio;
 @PRACTICE@
-let playing = [];
+let playing = [], previewId = 0;
 function stopPreview() {
+  previewId++;
   for (const tone of playing) tone.stop();
   playing = [];
   $('#listen').textContent = '앞뒤 5음 듣기';
 }
 editor.addEventListener('close', stopPreview);
-$('#listen').onclick = async () => {
-  if (playing.length) return stopPreview();
+$('#listen').onclick = () => $('#listen').textContent==='정지' ? stopPreview() : playPreview(false);
+async function playPreview(single) {
+  stopPreview();
+  const request = previewId;
+  $('#audioStatus').textContent = '';
   try {
     audio ??= new AudioContext();
     await audio.resume();
-    if (!editor.open) return;
+    if (!editor.open || request !== previewId) return;
     const next = [];
-    let time = audio.currentTime + .04;
-    for (let i=Math.max(0,selected-2); i<=Math.min(events.length-1,selected+2); i++) {
+    let time = audio.currentTime + .01;
+    const radius = single ? 0 : 2;
+    for (let i=Math.max(0,selected-radius); i<=Math.min(events.length-1,selected+radius); i++) {
       const midi = i === selected ? (pitch.value === '' ? null : Number(pitch.value)) : events[i].pitch;
-      const duration = Math.min(1.5, events[i].ticks * .15);
+      const duration = single ? .45 : Math.min(1.5, events[i].ticks * .15);
       if (midi !== null) {
         const tone = audio.createOscillator();
         const volume = audio.createGain();
@@ -714,9 +814,10 @@ $('#listen').onclick = async () => {
       return;
     }
     playing = next;
-    $('#listen').textContent = '정지';
+    if (!single) $('#listen').textContent = '정지';
     next[next.length-1].onended = () => { if (playing===next) stopPreview(); };
   } catch {
+    if (request !== previewId) return;
     stopPreview();
     $('#audioStatus').textContent = '브라우저의 오디오 설정을 확인하세요.';
   }
@@ -737,13 +838,22 @@ $('#edit').onsubmit = e => {
     beats.reportValidity();
     return;
   }
+  // Give a note entered from the keys a position even without a staff click.
+  if (repair && pitch.value && (point == null || Math.abs(Number(pitch.value)-staffPitch(repairStep,0))>1)) {
+    const bar = scoreBars().find(b=>selected>=b.index && selected<b.index+b.notes.length);
+    const before = durationOf(events.slice(bar.index,selected));
+    const fraction = (before+units/2)/durationOf(bar.notes);
+    point ??= 100*(repair.left+fraction*(repair.right-repair.left));
+    const midi = Number(pitch.value);
+    repairStep = 7*(Math.floor(midi/12)-5)+[0,0,1,2,2,3,3,4,5,5,6,6][midi%12];
+  }
   if (remaining) {
     events.splice(selected+1, 0, {...event, ticks:remaining/6});
     source.points.splice(selected+1, 0, source.points[selected]);
   }
   historyStack.push([selected, event, remaining, source?.points[selected]]);
   if (repair && point != null) {
-    const alter = staffPitch(repairStep,repair.key)-staffPitch(repairStep,0);
+    const alter = pitch.value ? Number(pitch.value)-staffPitch(repairStep,0) : 0;
     source.points[selected] = [source.points[selected][0], point, repairStep, repair.bottom ?? 2, alter, true];
   }
   events[selected] = {...event, checked:true, pitch:pitch.value === '' ? null : Number(pitch.value),
@@ -832,6 +942,7 @@ $('#save').onclick = () => {
   copy.querySelector('#fixCard').hidden = true;
   for (const node of copy.querySelectorAll('#fixTitle,#fixWhy,#fixBefore,#fixAfter,#fixStatus')) node.replaceChildren();
   copy.querySelector('#pitch').replaceChildren();
+  copy.querySelector('#piano').replaceChildren();
   copy.querySelector('#port').replaceChildren(new Option('기본 소리',''));
   copy.querySelector('#port').hidden = true;
   copy.querySelector('#connectMidi').disabled = false;

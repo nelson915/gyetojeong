@@ -200,6 +200,59 @@ class EditorTests(unittest.TestCase):
             self.assertIn('2개', page.inner_text('#suggestions'))
             browser.close()
 
+    def test_sounding_keyboard_and_measure_crop(self):
+        from gyetojeong_file.web import preview
+        from tests.test_pdf_pixels import score
+
+        with sync_playwright() as driver, tempfile.TemporaryDirectory() as temp:
+            chrome = shutil.which('chromium') or driver.chromium.executable_path
+            if not Path(chrome).exists():
+                self.skipTest('Chromium이 필요합니다.')
+            browser = driver.chromium.launch(executable_path=chrome)
+            page = browser.new_page(viewport={'width': 390, 'height': 844}, has_touch=True)
+            page.set_default_timeout(5000)
+            path = Path(temp) / 'score.pdf'
+            path.write_bytes(score(raster=True))
+            page.set_content(preview(path, dict(pdfDraft='auto', shift=3)).decode())
+            page.evaluate("""() => {
+                const start = OscillatorNode.prototype.start;
+                OscillatorNode.prototype.start = function(...args) {
+                    window.heard = this.frequency.value;
+                    return start.apply(this,args);
+                };
+            }""")
+            page.select_option('#workflow', 'manual')
+            first = page.locator('#eventList button').first
+            first.tap()
+            img = page.locator('#original img')
+            img.evaluate('i=>i.decode()')
+            self.assertTrue(page.locator('#editor').evaluate('e=>e.scrollWidth<=e.clientWidth'))
+            self.assertGreater(img.bounding_box()['width'], page.locator('#original').bounding_box()['width']*1.8)
+            page.tap('#zoom')
+            self.assertLessEqual(img.bounding_box()['width'], page.locator('#original').bounding_box()['width'])
+            self.assertEqual(page.inner_text('#piano [aria-pressed=true]'), 'A♭4')
+            page.locator('#piano').get_by_text('A4', exact=True).tap()
+            page.wait_for_function('window.heard===440')
+            self.assertEqual(page.input_value('#pitch'), '66')
+            page.tap('#octaveUp')
+            page.locator('#piano').get_by_text('C♯5', exact=True).tap()
+            self.assertEqual(page.input_value('#pitch'), '70')
+            page.tap('#cancel')
+            first.tap()
+            self.assertEqual(page.input_value('#pitch'), '65')
+            self.assertEqual(page.get_attribute('#zoom', 'aria-pressed'), 'true')
+            page.tap('#rest')
+            self.assertTrue(page.is_disabled('#lyric'))
+            page.locator('#piano').get_by_text('A4', exact=True).tap()
+            page.tap('#apply')
+            first.tap()
+            self.assertEqual(page.input_value('#pitch'), '66')
+            page.tap('#cancel')
+            page.tap('#undo')
+            first.tap()
+            self.assertEqual(page.input_value('#pitch'), '65')
+            browser.close()
+
     def test_staff_entry_and_playback_range(self):
         from gyetojeong_file.web import preview
         from tests.test_pdf_pixels import score
