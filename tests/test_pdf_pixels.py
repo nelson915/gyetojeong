@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 import pymupdf
 
-from gyetojeong_file.pdf_pixels import extract_file, read_page
+from gyetojeong_file.pdf_pixels import extract_file, read_page, read_region
 from gyetojeong_file.pdf_score import page_previews
 from gyetojeong_file.web import preview
 
@@ -104,6 +104,24 @@ class PixelReader(unittest.TestCase):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name)/'melody.pdf'
+
+    def test_region_keeps_pickup_and_rejects_only_wrong_length(self):
+        with pymupdf.open(stream=score(raster=True), filetype='pdf') as doc:
+            pix = doc[0].get_pixmap(matrix=pymupdf.Matrix(2, 2), colorspace=pymupdf.csGRAY)
+        settings = dict(width=pix.width, meter='4/4', key=1, top=80/220, gap=10/220,
+                        bars=[[20/360, 165/360, 48, 2], [165/360, 340/360, 96, 2]])
+        pickup, failed = json.loads(read_region(pix.samples, settings))
+        self.assertEqual([n['pitch'] for n in pickup['notes']], [66, 69])
+        self.assertEqual(failed, {'unread': 48})
+        settings.update(meter='6/8', key=0, bars=[[165/360, 340/360, 32, -10]])
+        bar, = json.loads(read_region(pix.samples, settings))
+        self.assertEqual([(n['pitch'], n['units']) for n in bar['notes']],
+                         [(47, 16), (45, 8), (43, 8)])
+        with self.assertRaises(ValueError):
+            read_region(pix.samples[:-1], settings)
+        settings['bars'][0][0] = -1
+        with self.assertRaises(ValueError):
+            read_region(pix.samples, settings)
 
     def test_outlines_and_scan(self):
         for raster in (False, True):

@@ -1,4 +1,5 @@
 """Read level staff lines and melody notes from grayscale scores."""
+import json
 import re
 from collections import Counter
 from dataclasses import asdict
@@ -547,7 +548,7 @@ def repeated_signature(repeated):
     return 0
 
 
-def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=False):
+def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=False, region=None):
     if (meter != 'auto' and meter not in METERS) or (key is not None and not -7 <= key <= 7):
         raise ValueError('그림 판독의 박자와 조표를 확인하세요.')
     def raster(threshold):
@@ -593,7 +594,8 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
 
     counts = Counter()
     voice_votes = Counter()
-    for staff, paired in melody_staves(staff_rows, mode, repaired):
+    layouts_in = [(region[0], True)] if region else melody_staves(staff_rows, mode, repaired)
+    for staff, paired in layouts_in:
         if len(layouts) >= 40:
             raise ValueError('그림 판독은 한 쪽에 40단까지 지원합니다.')
         detector = Detector(pixels, width, staff)
@@ -655,7 +657,8 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
         # complete bars and use the other reader for unresolved bars only.
         passes = (None, 'other', 155, 185, 135, 208) if repaired else (None, 'other', 135, 208)
         passes += ('detail',)
-        for left, right in zip(bounds, bounds[1:]):
+        windows = region[1] if region else ((l, r, None, 2) for l, r in zip(bounds, bounds[1:]))
+        for left, right, target, bottom in windows:
             bar = dict(number=first, left=left/scale, right=right/scale, review=False)
             for threshold in passes:
                 candidates, silence, accidentals, stems = marks, symbols, signs, directions
@@ -683,7 +686,7 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                                         signs, directions_at_level)
                         aligned = len(limits) == len(bounds) and all(
                             abs(x-y) < .4*staff.gap for x, y in zip(limits, bounds))
-                        retries[threshold] = proposal if aligned else None
+                        retries[threshold] = proposal if region or aligned else None
                     if retries[threshold] is None:
                         continue
                     candidates, silence, accidentals, stems = retries[threshold]
@@ -693,12 +696,15 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                         continue
                     head = next(note_heads(staff, [(x, y, '˙' if beats == 2 else 'œ')]), None)
                     if head:
+                        if bottom != 2:
+                            octave, degree = divmod(bottom + round(2*(4-(y-staff.top)/staff.gap)), 7)
+                            head['written'] = 'CDEFGAB'[degree] + str(octave+4)
                         head.update(x=x/scale, y=y/scale, measure=first, kind='note',
                                     bar_start=left/scale, beats=beats, tie_in=False, tie_out=False,
                                     stem=stems.get((x, y, beats)), estimated=True)
                         events.append(head)
                 bar_rests = [dict(kind='rest', x=x/scale, y=y/scale, measure=first,
-                                  beats=beats or (capacity(meter) if meter != 'auto' else None), estimated=True)
+                                  beats=beats or target or (capacity(meter) if meter != 'auto' else None), estimated=True)
                              for x, y, beats in silence if left <= x < right]
                 if any(r['beats'] is None for r in bar_rests):
                     raise RecognitionError('전마디 쉼표의 길이를 정하려면 원본 박자를 지정하세요.')
@@ -709,15 +715,17 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                     if total not in (2, 3, 4):
                         continue
                     meter = f'{int(total)}/4'
-                if paired and total > capacity(meter):
-                    remaining = capacity(meter) - sum(r['beats'] for r in bar_rests)
+                if paired and total > (target or capacity(meter)):
+                    remaining = (target or capacity(meter)) - sum(r['beats'] for r in bar_rests)
                     melody = separated_melody(events, remaining, staff.gap/scale)
                     if melody:
                         events = melody
                         for event in events:
                             event['draft_review'] = '반주와 구분해 위 성부를 선택했어요. 원본과 대조하세요.'
                 check_measure(bar, sorted(events + bar_rests, key=lambda e: e['x']), meter)
-                if (page == number == first == 1 and threshold is None
+                if region:
+                    bar['rhythm'] = 'ok' if abs(bar['beats']-target) < 1e-6 else 'mismatch'
+                elif (page == number == first == 1 and threshold is None
                         and bar['rhythm'] == 'mismatch' and total < capacity(meter)
                         and repeated_pickup(bounds, marks, symbols, staff.gap, capacity(meter))):
                     bar['rhythm'] = 'pickup'
@@ -775,7 +783,7 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                             meter=meter, measures=measures, notes=notes, rests=rests))
     if not systems:
         raise RecognitionError(f'{page}쪽에서 수평 오선을 찾지 못했습니다. 기울기와 해상도를 확인하세요.')
-    if not any(s['notes'] for s in systems):
+    if not region and not any(s['notes'] for s in systems):
         raise RecognitionError(next((r['draft_review'] for s in systems for r in s['rests']
                                      if r.get('missing')), '이 쪽에서 선율 음표를 찾지 못했어요.'))
     return systems
@@ -813,3 +821,50 @@ def extract_file(path, options):
             pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csGRAY)
             return pix.samples, pix.width, scale
         return extract_images(-1 if doc.needs_pass else len(doc), render, options)
+
+
+def read_region(data, options):
+    """Use the editor's fixed staff and bar boundaries, including pickups."""
+    try:
+        width, meter, key = options['width'], options['meter'], options['key']
+        height, extra = divmod(len(data), width)
+        gap, top = float(options['gap'])*height, float(options['top'])*height
+        bars = options['bars']
+        if (type(width) is not int or not 64 <= width <= 4096 or extra or
+                not 32 <= height <= 1200 or len(data) > 4*1024**2 or
+                not 4 <= gap <= 80 or not 0 <= top <= height-4*gap or
+                meter not in METERS or type(key) is not int or not -7 <= key <= 7 or
+                not 1 <= len(bars) <= 64):
+            raise ValueError
+        factor = 16 if meter.endswith('/8') else 24
+        windows = []
+        for left, right, units, bottom in bars:
+            if not (0 <= left < right <= 1 and type(units) is int and
+                    0 < units <= 384 and type(bottom) is int and -17 <= bottom <= 9):
+                raise ValueError
+            windows.append((left*width, right*width, units/factor, bottom))
+    except (ValueError, TypeError, KeyError, ZeroDivisionError, OverflowError):
+        raise ValueError('오선 크기와 마디 범위, 박자를 확인하세요.') from None
+
+    staff = Staff(0, width-1, top, gap)
+    system, = _read_page(data, width, 1, 1, 1, meter, key, 'solo', region=(staff, windows))
+    result = []
+    for bar, (left, right, units, bottom) in zip(system['measures'], bars):
+        notes = []
+        if 'unread' not in bar:
+            for event in sorted(system['notes']+system['rests'], key=lambda e: e['x']):
+                if event['measure'] != bar['number']:
+                    continue
+                step = None
+                if 'written' in event:
+                    name = event['written']
+                    step = (int(name[1:])-4)*7 + 'CDEFGAB'.index(name[0])
+                x = min(right, (event['x']+.6*gap)/width)
+                notes.append(dict(pitch=event.get('midi'), units=round(event['beats']*factor),
+                                  x=x*100, step=step, alter=event.get('alter', 0)))
+        if sum(n['units'] for n in notes) != units or any(
+                n['units'] % 4 and n['units'] % 3 or n['units'] < 3 for n in notes):
+            result.append(dict(unread=round(bar.get('unread', bar['beats'])*factor)))
+        else:
+            result.append(dict(notes=notes))
+    return json.dumps(result).encode()

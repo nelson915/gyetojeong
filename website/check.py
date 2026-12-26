@@ -466,6 +466,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     page.check('[name=workflow][value=manual]')
     page.set_input_files('#file', dict(name='direct.png', mimeType='image/png',
                                        buffer=piano_picture('png')))
+    page.select_option('#manualMeter', '2/4')
     page.click('#findStaff')
     page.wait_for_function("!document.querySelector('#findStaff').disabled")
     editor.locator('#layoutDone:enabled').wait_for()
@@ -493,6 +494,31 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     editor.locator('#layoutUndo').click()
     editor.locator('#layoutDone').click()
     assert editor.locator('#measureList option').count() == 2
+    # Only replace selected bars. A second scan must leave filled bars unchecked.
+    editor.locator('#readBar').click()
+    editor.locator('#regionApply:enabled').wait_for(timeout=15000)
+    assert editor.locator('#regionRows input:checked').count() == 1
+    editor.locator('#regionClose').click()
+    assert editor.locator('#eventList .missing').count() == 1
+    editor.locator('#readStaff').click()
+    editor.locator('#regionApply:enabled').wait_for(timeout=15000)
+    assert editor.locator('#regionRows input:checked').count() == 2
+    editor.locator('#regionRows input').last.uncheck()
+    editor.locator('#regionApply').click()
+    assert editor.locator('#eventList button').count() == 2
+    editor.locator('#readStaff').click()
+    editor.locator('#regionApply:enabled').wait_for(timeout=15000)
+    assert not editor.locator('#regionRows input').first.is_checked()
+    editor.locator('#regionRows input').first.check()
+    editor.locator('#regionApply').click()
+    editor.locator('#nextMeasure').click()
+    assert editor.locator('#eventList button').count() == 2
+    editor.locator('#undo').click()
+    assert editor.locator('#eventList button').count() == 2
+    editor.locator('#nextMeasure').click()
+    assert editor.locator('#eventList .missing').count() == 1
+    editor.locator('#undo').click()
+    assert editor.locator('#eventList .missing').count() == 1
     editor.locator('#home').click()
     page.wait_for_selector('iframe', state='detached')
     page.click('#drawStaff')

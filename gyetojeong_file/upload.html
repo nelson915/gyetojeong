@@ -171,7 +171,7 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
 </select></label>
 <button type="button" id="findStaff">오선 자동 감지</button>
 <button type="button" id="drawStaff">오선 직접 지정</button>
-<small>오선과 마디선을 감지하거나 직접 지정한 뒤 음표를 입력해요.</small>
+<small>오선과 마디선을 확인한 뒤 한 단씩 다시 읽거나 직접 입력해요.</small>
 </div>
 </section>
 </form>
@@ -270,6 +270,7 @@ function processScore(buffer,options){
     worker.postMessage({buffer,options},[buffer]);
   });
 }
+window.readRegion=async (buffer,settings)=>JSON.parse(new TextDecoder().decode(await processScore(buffer,{...settings,task:"region"})));
 window.makeHangul=async data=>new Response(await processScore(new TextEncoder().encode(data).buffer));
 window.onpopstate=()=>{
   $('iframe')?.remove();

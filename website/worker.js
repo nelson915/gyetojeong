@@ -14,6 +14,9 @@ def process(data, settings, reader):
     if settings is None:
         return edited_score(data)
     options = json.loads(settings)
+    if options.get("task") == "region":
+        from gyetojeong_file.pdf_pixels import read_region
+        return read_region(data, options)
     ext = options["ext"]
     if ext not in (".musicxml", ".xml", ".mxl", ".xlsx", ".pdf", ".jpg", ".jpeg", ".png", ".webp"):
         raise ValueError("이미지, PDF, MusicXML 또는 엑셀 악보를 선택하세요.")

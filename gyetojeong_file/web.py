@@ -110,12 +110,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlsplit(self.path)
-        if url.path not in ("/convert", "/hwpx") or self.headers.get("X-Score") != "1":
+        if url.path not in ("/convert", "/hwpx", "/region") or self.headers.get("X-Score") != "1":
             return self.send_error(403)
         try:
             options = dict(parse_qsl(url.query))
             suffix = options.get("ext", "")
             size = int(self.headers.get("Content-Length", "0"))
+            if url.path == "/region":
+                from gyetojeong_file.pdf_pixels import read_region
+                if not 0 < size <= 4 * 1024**2:
+                    raise ValueError("오선 이미지 크기를 확인하세요.")
+                settings = json.loads(options.get("settings", ""))
+                return self.reply(read_region(self.rfile.read(size), settings), mime="application/json")
             if url.path == "/hwpx" and 0 < size <= 4 * 1024**2:
                 return self.reply(edited_score(self.rfile.read(size)), mime="application/hwp+zip")
             if suffix not in EXTENSIONS or not 0 < size <= 32 * 1024**2:

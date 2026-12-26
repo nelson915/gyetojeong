@@ -118,6 +118,9 @@ dialog p {color:#476560; font-size:13px}
 #fixes .actions {flex-wrap:wrap;margin-top:12px}
 #fixes button {padding:9px 12px}
 #fixes p {line-height:1.6}
+#regionRows label {display:block;padding:12px 0;border-top:1px solid #d6e4dd;font-size:14px}
+#regionRows p {margin:5px 0;line-height:1.6}
+#regionRows strong {color:#126040}
 #fixes h3 {font-size:15px;margin:18px 0 8px}
 #fixStaff {position:relative;border:1px solid #ccd7d3;border-radius:8px;overflow:hidden}
 #fixStaff img {display:block;width:100%}
@@ -264,6 +267,7 @@ dialog p {color:#476560; font-size:13px}
 <button data-tool="note" aria-pressed="false">＋ 음표</button>
 <button data-tool="rest" aria-pressed="false">＋ 쉼표</button>
 <button data-tool="delete" aria-pressed="false">삭제</button>
+<button id="readBar" hidden>이 마디 재인식</button><button id="readStaff" hidden>이 단 재인식</button>
 <label>길이 <select id="writeLength">
 <option value="3">1/8박</option><option value="4">1/6박</option><option value="6">1/4박</option>
 <option value="8">1/3박</option><option value="12">1/2박</option><option value="16">2/3박</option>
@@ -334,6 +338,11 @@ dialog p {color:#476560; font-size:13px}
 <div class="actions"><button type="button" id="cancel">취소</button><button type="submit" id="apply">적용</button><button type="submit" id="continue" hidden>적용 후 다음 음</button></div>
 </form>
 </dialog>
+<dialog id="region" aria-labelledby="regionTitle">
+<h2 id="regionTitle">부분 재인식</h2>
+<p role="status" id="regionStatus"></p><div id="regionRows"></div>
+<div class="actions"><button id="regionClose">취소</button><button id="regionApply" disabled>선택 적용</button></div>
+</dialog>
 <dialog id="fixes" aria-labelledby="fixHeading">
 <h2 id="fixHeading">수정 제안</h2>
 <p id="fixStatus" role="status"></p>
@@ -365,7 +374,8 @@ function startEditor() {
 const {events} = state;
 const source = state.source?.points ? state.source : null;
 const gapName = source?.manual ? '미입력' : '미인식';
-const isMissing = event => event.pitch === null && !event.checked &&
+const regionReview = '부분 재인식 결과입니다. 원본과 대조하세요.';
+const isMissing = event => event.pitch === null && !event.checked && event.review!==regionReview &&
   source?.missing?.includes(String(event.measure));
 let questions = [];
 let lastReviewed = -1;
@@ -838,6 +848,7 @@ $('#save').onclick = () => {
 @VIEWER@
 @WORKSPACE@
 @NOTATION@
+@REGION@
 redraw();
 document.body.classList.add('ready');
 }

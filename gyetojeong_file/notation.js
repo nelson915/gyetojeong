@@ -53,7 +53,7 @@ function chooseTool(name) {
   if (tool !== 'select') $('#pinsOn').checked = true;
   renderWorkspace();
 }
-for (const button of document.querySelectorAll('#noteTools button'))
+for (const button of document.querySelectorAll('#noteTools [data-tool]'))
   button.onclick = ()=>chooseTool(button.dataset.tool);
 document.addEventListener('keydown', e=>{
   if (e.key==='Escape' && tool!=='select' && !document.querySelector('dialog[open]'))
@@ -70,7 +70,7 @@ function showTools(bar,key) {
   const writing = tool==='note' || tool==='rest';
   $('#workspace').classList.toggle('writing',writing);
   $('#workspace').classList.toggle('deleting',tool==='delete');
-  for (const b of box.querySelectorAll('button'))
+  for (const b of box.querySelectorAll('[data-tool]'))
     b.setAttribute('aria-pressed',String(b.dataset.tool===tool));
   const delta = durationOf(bar.notes)-originalUnits(workspace.bar);
   if (delta) element($('#measureInfo'),'span',' · 원본보다 '+beatText(Math.abs(delta))+'박 '+
