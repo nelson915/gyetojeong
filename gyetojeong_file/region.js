@@ -19,16 +19,32 @@ async function scanStrip(key,staff,bars) {
   const canvas = document.createElement('canvas');
   const scale = Math.min(3,24/(image.height*staff.gap),3600/image.width,1100/image.height);
   const width = canvas.width = Math.round(image.width*scale);
-  const height = canvas.height = Math.round(image.height*scale);
+  const stripHeight = Math.round(image.height*scale);
+  // The compact editor strip can cut through the beams of high notes.
+  // Extend it from the original page only for unrotated manual layouts.
+  const [page,system] = key.split('-');
+  const original = source.manual && source.pages?.[page-1];
+  const anchor = original?.anchors?.[system];
+  const pad = anchor ? Math.min(1100-stripHeight,Math.round(3*staff.gap*stripHeight)) : 0;
+  const height = canvas.height = stripHeight+pad;
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = 'white';
   ctx.fillRect(0,0,width,height);
-  ctx.drawImage(image,0,0,width,height);
+  if (pad) {
+    const full = new Image();
+    full.src = 'data:image/jpeg;base64,'+original.jpeg;
+    await full.decode();
+    const [x,center,span,gap] = anchor;
+    ctx.drawImage(full,x*full.width,(center-10*gap)*full.height,span*full.width,3*gap*full.height,
+      0,0,width,pad);
+  }
+  ctx.drawImage(image,0,pad,width,stripHeight);
   const rgba = ctx.getImageData(0,0,width,height).data;
   const gray = new Uint8Array(width*height);
   for (let i=0; i<gray.length; i++)
     gray[i] = (rgba[4*i]*3+rgba[4*i+1]*6+rgba[4*i+2])/10;
-  const settings = {width,top:staff.top,gap:staff.gap,key:staff.key??0,meter:state.meter,bars};
+  const settings = {width,top:(pad+staff.top*stripHeight)/height,
+    gap:staff.gap*stripHeight/height,key:staff.key??0,meter:state.meter,bars};
   if (hosted) return parent.readRegion(gray.buffer,settings);
   const res = await fetch(location.origin+'/region?settings='+encodeURIComponent(JSON.stringify(settings)),
     {method:'POST',headers:{'X-Score':'1'},body:gray});

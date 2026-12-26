@@ -99,9 +99,9 @@ def tablature_below(rows, staff):
     return False
 
 
-def verticals(rows, staff, guitar=False):
+def verticals(rows, staff, guitar=False, extended=False):
     g, top = staff.gap, staff.top
-    y0 = max(0, round(top-6*g))
+    y0 = max(0, round(top-(8 if extended else 6)*g))
     strip = rows[y0:round(top+(16 if guitar else 10)*g)]
     width = len(rows[0])
     data = b''.join(strip)
@@ -123,7 +123,9 @@ def verticals(rows, staff, guitar=False):
 
 
 def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, detector=None,
-               start=None, detail=False, paired=False):
+               start=None, detail=False, paired=False, independent=False):
+    if independent and directions is None:
+        directions = {}
     guitar = tablature_below(rows, staff)
     tips = {}
     g, top = staff.gap, staff.top
@@ -174,7 +176,7 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
 
     max_stem = (16 if guitar else 8.5)*g
     previous_x = None
-    for x, a, b in verticals(stem_rows or rows, staff, guitar):
+    for x, a, b in verticals(stem_rows or rows, staff, guitar, detail):
         # A final up-stem sixteenth can end less than one space before
         # the barline. Its head overlaps the left-hand exclusion window.
         crowded = (previous_x is not None and .42*g < x-previous_x < .9*g
@@ -226,6 +228,11 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
                     y = bottom-step*g/2
                     if y < tip+1.65*g:
                         break
+                    # A crossing voice can have its own stem on this head.
+                    # Keep the anchor when the upper head is already accounted for.
+                    if (independent and notes and directions.get(notes[-1]) == 'down'
+                            and abs(notes[-1][0]+.6*g-cx) < .4*g and notes[-1][1] == y):
+                        break
                     candidate = head_score(cx, y, side)
                     if (candidate >= .28 and
                             candidate > head_score(cx, y+.5*g, side)):
@@ -252,7 +259,7 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
             all(density(x+d*dx*g, tip-side*dy*g, .36, .28) > .65
                 for dx in distances for dy in (.24, 1.0))
             for d in (-1, 1))
-        if detail and not hollow and not double:
+        if (detail or beam) and not hollow and not double:
             # Probe both stripes close to the stem. A partial beam may
             # stop before the next note, or slope through a staff line.
             def paired_strokes(direction, dx):
@@ -298,7 +305,8 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
             tips[mark] = (x, tip, side)
         if directions is not None:
             directions[mark] = 'up' if side == -1 else 'down'
-        if notes and abs(notes[-1][0]-mark[0]) < .35*g:
+        if (notes and abs(notes[-1][0]-mark[0]) < .35*g
+                and not (independent and directions[notes[-1]] != directions[mark])):
             if cy < notes[-1][1]:
                 notes[-1] = mark
         else:
@@ -548,6 +556,30 @@ def repeated_signature(repeated):
     return 0
 
 
+def crossing_melody(events, target, gap):
+    """Follow stems through a crossing only when both voices span the bar."""
+    up = [e for e in events if e['stem'] == 'up']
+    down = [e for e in events if e['stem'] == 'down']
+    if min(len(up), len(down)) < 2 or len(up)+len(down) != len(events):
+        return None
+    # Check the printed positions of simultaneous onsets as well as duration.
+    # Reject an extra stem, two unrelated fragments, or a duplicated unison.
+    def onsets(part):
+        time, starts = 0, {}
+        for note in part:
+            starts[time] = note
+            time += note['beats']
+        return starts if abs(time-target) < 1e-6 else {}
+
+    high, low = onsets(up), onsets(down)
+    common = high.keys() & low.keys()
+    if len(common) < 2 or any(abs(high[t]['x']-low[t]['x']) > .5*gap for t in common):
+        return None
+    if sum(high[t]['y']+.75*gap <= low[t]['y'] for t in common) < 2:
+        return None
+    return up
+
+
 def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=False, region=None):
     if (meter != 'auto' and meter not in METERS) or (key is not None and not -7 <= key <= 7):
         raise ValueError('그림 판독의 박자와 조표를 확인하세요.')
@@ -656,20 +688,30 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
         # On later systems a time signature is usually absent. Preserve
         # complete bars and use the other reader for unresolved bars only.
         passes = (None, 'other', 155, 185, 135, 208) if repaired else (None, 'other', 135, 208)
-        passes += ('detail',)
+        passes += ('detail', 'fine', 'voices')
         windows = region[1] if region else ((l, r, None, 2) for l, r in zip(bounds, bounds[1:]))
         for left, right, target, bottom in windows:
             bar = dict(number=first, left=left/scale, right=right/scale, review=False)
             for threshold in passes:
+                if threshold == 'voices' and meter == 'auto':
+                    continue
                 candidates, silence, accidentals, stems = marks, symbols, signs, directions
                 if threshold is not None:
                     if threshold not in retries:
-                        if threshold == 'detail':
+                        if threshold in ('detail', 'fine', 'voices'):
+                            # A darker mask separates touching stems and dots. Probe
+                            # both beams on that same mask, including sloped hooks.
+                            ink, mask = rows, stem_rows
+                            if threshold != 'detail':
+                                if 155 not in alternatives:
+                                    alternatives[155] = raster(bytes(int(i < 155) for i in range(256)))
+                                ink = mask = alternatives[155]
                             directions_at_level = {}
-                            limits, found = read_marks(rows, staff, stem_rows, repaired,
-                                                       directions_at_level, detail=True, paired=paired)
+                            limits, found = read_marks(ink, staff, mask, repaired,
+                                                       directions_at_level, detail=True, paired=paired,
+                                                       independent=threshold == 'voices')
                             # Include discarded lower-voice heads so their ink cannot become rests.
-                            extra, _ = read_symbols(rows, staff, [*found, *directions_at_level], detail=True)
+                            extra, _ = read_symbols(ink, staff, [*found, *directions_at_level], detail=True)
                             proposal = (exclude_sign_stems(found, signs, staff.gap), extra,
                                         signs, directions_at_level)
                         elif threshold == 'other':
@@ -715,7 +757,14 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                     if total not in (2, 3, 4):
                         continue
                     meter = f'{int(total)}/4'
-                if paired and total > (target or capacity(meter)):
+                if threshold == 'voices':
+                    melody = crossing_melody(events, target or capacity(meter), staff.gap/scale)
+                    if not melody or bar_rests:
+                        continue
+                    events = melody
+                    for event in events:
+                        event['draft_review'] = '겹친 두 성부 중 위로 향하는 기둥을 따라 읽었어요. 원본과 대조하세요.'
+                elif paired and total > (target or capacity(meter)):
                     remaining = (target or capacity(meter)) - sum(r['beats'] for r in bar_rests)
                     melody = separated_melody(events, remaining, staff.gap/scale)
                     if melody:

@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 import pymupdf
 
-from gyetojeong_file.pdf_pixels import extract_file, read_page, read_region
+from gyetojeong_file.pdf_pixels import crossing_melody, extract_file, read_page, read_region
 from gyetojeong_file.pdf_score import page_previews
 from gyetojeong_file.web import preview
 
@@ -241,7 +241,13 @@ class PixelReader(unittest.TestCase):
             with self.subTest(angle=angle):
                 pix = shaded_photo(angle)
                 system, = read_page(pix.samples, pix.width, 1, 1, 1, 'auto', 0)
-                self.assertAlmostEqual(system['correction'], angle, delta=.1)
+                if angle or 'correction' in system:
+                    self.assertAlmostEqual(system['correction'], angle, delta=.1)
+                else:
+                    # A level scan can now recover the faded bar on the
+                    # fine-contrast retry, before full-page cleanup.
+                    self.assertTrue(system['measures'][0]['retried'])
+                    self.assertEqual(system['meter'], '2/4')
                 self.assertEqual([(n['midi'], n['beats']) for n in system['notes']], [(67, 1)]*4)
                 if angle:
                     clip = pymupdf.Pixmap(system['leveled_clip'])
@@ -268,6 +274,50 @@ class PixelReader(unittest.TestCase):
 
 
 class PianoVoiceTests(unittest.TestCase):
+    def test_dotted_quarter_and_sloping_sixteenths(self):
+        # Losing the dot and the secondary beam together also adds to two beats.
+        with pymupdf.open() as doc:
+            page = doc.new_page(width=210, height=140)
+            for y in range(50, 91, 10):
+                page.draw_line((0, y), (210, y), width=.8)
+            for x, y, tip in [(60, 90, 55), (136, 80, 45), (156, 75, 40)]:
+                page.draw_oval((x-6, y-5, x+6, y+5), fill=(0, 0, 0), color=None)
+                page.draw_line((x+6, y), (x+6, tip), width=1.2)
+            page.draw_circle((73, 85), 3.6, color=None, fill=(.64,)*3)
+            page.draw_circle((73, 85), 1.8, color=None, fill=(0, 0, 0))
+            for y in [45, 52.5]:
+                page.draw_line((142, y+2.5), (162, y-2.5), width=5)
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), colorspace=pymupdf.csGRAY)
+        settings = dict(width=pix.width, top=5/14, gap=1/14, meter='2/4', key=0, bars=[[0, 1, 48, 2]])
+        bar, = json.loads(read_region(pix.samples, settings))
+        self.assertEqual([n['units'] for n in bar['notes']], [36, 6, 6])
+
+    def test_crossed_heads_under_high_beam(self):
+        with pymupdf.open() as doc:
+            page = doc.new_page(width=340, height=170)
+            for y in range(80, 121, 10):
+                page.draw_line((0, y), (340, y), width=.8)
+            for x, y in [(60, 50), (100, 70), (140, 90), (180, 60), (220, 55), (260, 65)]:
+                page.draw_oval((x-6, y-5, x+6, y+5), fill=(0, 0, 0), color=None)
+                page.draw_line((x+6, y), (x+6, 10), width=1.2)
+            page.draw_rect((66, 10, 266, 15), fill=(0, 0, 0), color=None)
+            for x, y in [(60, 100), (140, 80), (220, 100)]:
+                page.draw_oval((x-6, y-5, x+6, y+5), fill=(0, 0, 0), color=None)
+                page.draw_line((x-6, y), (x-6, y+35), width=1.2)
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), colorspace=pymupdf.csGRAY)
+        settings = dict(width=pix.width, top=8/17, gap=1/17, meter='3/4', key=0, bars=[[0, 1, 72, 2]])
+        bar, = json.loads(read_region(pix.samples, settings))
+        self.assertEqual([n['pitch'] for n in bar['notes']], [88, 81, 74, 84, 86, 83])
+        self.assertEqual([n['units'] for n in bar['notes']], [12]*6)
+
+    def test_voice_onsets_must_agree(self):
+        up = [dict(x=x, y=20, beats=1, stem='up') for x in (10, 30, 50)]
+        down = [dict(x=x, y=40, beats=1, stem='down') for x in (10, 30, 50)]
+        self.assertEqual(crossing_melody(up+down, 3, 10), up)
+        self.assertIsNone(crossing_melody(up+down[:-1], 3, 10))
+        down[1]['x'] += 9
+        self.assertIsNone(crossing_melody(up+down, 3, 10))
+
     def test_interleaved_accompaniment_is_removed_only_on_piano(self):
         def read(connected, mode):
             pix = pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.Pixmap(
