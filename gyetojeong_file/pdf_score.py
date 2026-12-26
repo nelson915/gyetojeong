@@ -133,9 +133,10 @@ def manual_score(pages, options):
         raise ValueError("박자표를 확인하세요.")
     if not pages:
         raise ValueError("원본을 표시할 수 없어요. 쪽을 나누거나 이미지로 다시 열어 주세요.")
+    source = dict(setup=True, pages=pages, detect=options.get("detectLayout") == "1")
     return render([Event(None, METERS[meter]*4, measure="1")],
                   options.get("title") or "연습곡", options.get("instrument", "정악"),
-                  int(options.get("shift", 0)), source=dict(setup=True, pages=pages),
+                  int(options.get("shift", 0)), source=source,
                   meter=meter).encode()
 
 

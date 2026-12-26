@@ -23,6 +23,16 @@
 #layoutOverlay span{position:absolute;width:13px;height:13px;border-radius:50%;background:#da640b;border:2px solid white;transform:translate(-50%,-50%)}
 #layoutOverlay em{position:absolute;bottom:100%;left:0;color:white;background:#106453;font:12px sans-serif;padding:2px 5px;white-space:nowrap}
 #layoutOverlay .current em{background:#a7440d}
+#layout #layoutDetect{color:white;background:#155346}
+#layout #layoutDelete{color:#a3391c}
+#layout button:disabled{opacity:.5}
+#layoutOverlay .grip{position:absolute;pointer-events:auto;touch-action:none;cursor:ew-resize;
+  width:16px;height:22px;transform:translate(-50%,-50%);background:transparent;border:0;padding:0}
+#layoutOverlay .grip:before{content:"";display:block;margin:auto;background:#be5000;
+  width:8px;height:8px;border:1px solid white;border-radius:50%;box-shadow:0 0 2px #6d3011}
+#layoutOverlay .corner{cursor:nwse-resize}
+#layoutOverlay .corner:before{border-radius:2px;width:11px;height:11px}
+#layoutOverlay .grip:focus-visible{outline:2px solid #155346}
 #layoutCount{margin-right:auto}
 @media(max-width:650px){#layout{padding:9px;gap:7px;font-size:13px}#layout button,#layout select{padding:7px}#layout #guideStep{font-size:14px}#layout h2{font-size:16px}}
 </style>
@@ -34,14 +44,22 @@
 <button id="layoutLess" aria-label="축소">−</button><button id="layoutFit">폭 맞춤</button><button id="layoutMore" aria-label="확대">＋</button>
 <select id="layoutClef" aria-label="음자리표"><option value="2">높은음자리표</option><option value="-10">낮은음자리표</option></select>
 <select id="layoutKey" aria-label="조표"><option value="0">조표 없음</option></select>
+<button id="layoutApplyKey">조표 전체 적용</button>
 <label>첫 마디<select id="layoutPickup"><option value="0">기본</option></select></label>
+</div>
+<div class="settings">
+<button id="layoutDetect">이 쪽 자동 감지</button>
+<select id="layoutGroup" aria-label="감지할 오선">
+<option value="upper">연결된 오선은 맨 위만</option><option value="all">모든 오선</option>
+</select>
+<button id="layoutDelete" disabled>선택한 단 삭제</button>
 </div>
 <p id="guideStep" role="status"></p>
 <div id="layoutScroll" tabindex="0"><div id="layoutSheet">
 <img id="layoutImage" alt="오선과 마디를 지정할 원본 악보" draggable="false">
 <div id="layoutOverlay"></div>
 </div></div>
-<p>연주할 오선만 지정하세요. 쪽마다 위에서 아래로 이어지며, 지정하지 않은 쪽은 건너뜁니다.</p>
+<p>초록색 오선을 눌러 선택하세요. 필요한 쪽을 각각 열어 주세요. 표시된 단만 이어지며 음표는 직접 입력합니다.</p>
 <div class="settings">
 <strong id="layoutCount" aria-live="polite"></strong>
 <button id="layoutUndo">되돌리기</button>
@@ -51,13 +69,18 @@
 </dialog>
 <script>
 window.prepareLayout = (state,startEditor)=>{
+  @DETECT_LAYOUT@
   const root=document.getElementById('layoutRoot');
   const get=id=>root.querySelector('#'+id);
   const dialog=get('layout'), sheet=get('layoutSheet'), img=get('layoutImage');
   const overlay=get('layoutOverlay'), tip=get('guideStep'), viewport=get('layoutScroll');
   const pageList=get('layoutPage'), clef=get('layoutClef'), key=get('layoutKey');
   const pages=state.source.pages;
-  const stack=[];
+  const stack=[], visited=new Set();
+  const auto=state.source.detect;
+  if(auto) get('layoutTitle').textContent='오선과 마디 확인';
+  let loading=false, appliedGroup='upper';
+  const copy=s=>({...s,cuts:[...s.cuts]});
   let lines=[], current=null, page=0, zoom=1, busy=false;
   get('layoutMeter').textContent=state.meter+'박자';
   const pickup=get('layoutPickup');
@@ -83,7 +106,7 @@ window.prepareLayout = (state,startEditor)=>{
     tip.classList.remove('warn');
     tip.textContent=!current?'① 맨 위 줄의 왼쪽 끝을 누르세요.':
       !complete()?'② 같은 오선의 맨 아래 줄 오른쪽 끝을 누르세요.':
-      '③ 양 끝은 자동으로 구분돼요. 안쪽 마디선을 누르세요. 다시 누르면 지워져요.';
+      '주황색 네모를 끌어 오선을 맞추세요. 마디선은 눌러 추가·삭제하고 동그라미를 끌어 옮겨요.';
     if(current && !complete()) mark(overlay,'span',current.left,current.top);
     let total=0;
     const rows=all();
@@ -99,16 +122,33 @@ window.prepareLayout = (state,startEditor)=>{
       }
       for(const cut of s.cuts) mark(box,'b',(cut-s.left)/(s.right-s.left));
       mark(box,'em').textContent=(s.cuts.length+1)+'마디';
+      if(s===current){
+        handle(box,s,'left');
+        handle(box,s,'right');
+        s.cuts.forEach((_,i)=>handle(box,s,i));
+      }
     }
     get('layoutCount').textContent=rows.length+'단 · '+total+'마디';
+    get('layoutApplyKey').disabled=!total;
+    get('layoutDetect').disabled=loading || !complete();
+    get('layoutDetect').textContent=rows.some(s=>s.page===page)?'이 쪽 다시 감지':'이 쪽 자동 감지';
+    get('layoutDelete').disabled=!current;
     get('layoutNext').disabled=!current || !complete();
     get('layoutUndo').disabled=!stack.length;
-    get('layoutDone').disabled=!total || !complete();
+    get('layoutDone').disabled=loading || !total || !complete();
     pageList.disabled=!complete() || pages.length===1;
     get('layoutLess').disabled=zoom<=1;
     get('layoutMore').disabled=zoom>=5;
   }
   function loadPage(){
+    loading=true;
+    img.onload=()=>{
+      loading=false;
+      if(auto && !visited.has(page)){
+        visited.add(page);
+        detectPage();
+      }else draw();
+    };
     pageList.selectedIndex=page;
     img.src='data:image/jpeg;base64,'+pages[page].jpeg;
     viewport.scrollTo(0,0);
@@ -130,7 +170,7 @@ window.prepareLayout = (state,startEditor)=>{
     if(stack.length>500) stack.shift();
   }
   function finish(){
-    if(current) lines.push(current);
+    if(current) lines.push(copy(current));
     current=null;
   }
   get('layoutNext').onclick=()=>{remember();finish();draw()};
@@ -141,19 +181,42 @@ window.prepareLayout = (state,startEditor)=>{
   };
   get('layoutUndo').onclick=()=>{
     const old=stack.pop();
+    if(old.group){
+      appliedGroup=old.group;
+      get('layoutGroup').value=old.group;
+    }
     lines=old.lines;
     current=old.current;
     if(current){key.value=current.key;clef.value=current.clef}
     if(page===old.page) draw();
     else {page=old.page;loadPage()}
   };
+  get('layoutApplyKey').onclick=()=>{
+    remember();
+    const value=Number(key.value);
+    lines=lines.map(s=>({...s,key:value}));
+    if(current) current.key=value;
+    draw();
+    tip.textContent=key.selectedOptions[0].text+' · 지정한 모든 단에 적용했어요.';
+  };
   key.onchange=clef.onchange=()=>{
-    if(current){current.key=Number(key.value);current.clef=Number(clef.value)}
+    if(current){remember();current.key=Number(key.value);current.clef=Number(clef.value);draw()}
   };
   sheet.onclick=e=>{
-    if(!img.naturalWidth || busy) return;
+    if(!img.naturalWidth || busy || loading || e.target.closest('.grip')) return;
     const rect=sheet.getBoundingClientRect();
     const x=(e.clientX-rect.left)/rect.width, y=(e.clientY-rect.top)/rect.height;
+    const hit=lines.find(s=>s.page===page && x>=s.left && x<=s.right &&
+      y>=s.top-3/rect.height && y<=s.bottom+3/rect.height);
+    if(hit && complete()){
+      finish();
+      lines=lines.filter(s=>s!==hit);
+      current=copy(hit);
+      key.value=current.key;
+      clef.value=current.clef;
+      draw();
+      return;
+    }
     if(!current){
       if(lines.length>=200) return warn('한 번에 200단까지 지정할 수 있어요.');
       remember();
@@ -177,9 +240,104 @@ window.prepareLayout = (state,startEditor)=>{
     }
     draw();
   };
+  function detectPage(){
+    if(!img.naturalWidth || loading || busy || !complete()) return;
+    draw();
+    let found;
+    try {
+      found=detectLayout(img,get('layoutGroup').value==='upper');
+    } catch {
+      return warn('이 쪽은 자동 감지할 수 없어요. 직접 지정해 주세요.');
+    }
+    if(!found.length) return warn('오선을 찾지 못했어요. 맨 위 줄 왼쪽 끝부터 직접 지정하세요.');
+    const other=lines.filter(s=>s.page!==page);
+    if(other.length+found.length>200 || found.some(s=>s.cuts.length>63))
+      return warn('감지한 선이 너무 많아요. 필요한 오선만 직접 지정하세요.');
+    remember();
+    stack.at(-1).group=appliedGroup;
+    appliedGroup=get('layoutGroup').value;
+    lines=other;
+    const rows=found.map(s=>({...s,page,key:Number(key.value),clef:Number(clef.value)}));
+    current=rows.shift();
+    lines.push(...rows);
+    draw();
+    tip.textContent='이 쪽 '+found.length+'단 감지 · 음자리표와 조표를 확인하세요. 네모는 오선 양끝, 원은 마디선입니다. 끌어서 옮길 수 있어요.';
+  }
+  get('layoutDetect').onclick=detectPage;
+  get('layoutDelete').onclick=()=>{
+    remember();
+    current=null;
+    draw();
+  };
+
+  // Keep cuts in page coordinates while either corner moves.
+  function handle(box,s,part){
+    const cut=typeof part==='number', left=part==='left';
+    const button=mark(box,'button',cut ? (s.cuts[part]-s.left)/(s.right-s.left) : left?0:1,
+                      cut ? .5 : left ? 0 : 1);
+    button.className=cut?'grip':'grip corner';
+    button.title=cut?'마디선 이동 · 누르면 삭제':left?'왼쪽 위 조절':'오른쪽 아래 조절';
+    button.setAttribute('aria-label',button.title);
+    let origin;
+    function move(dx,dy){
+      const width=img.naturalWidth, height=img.naturalHeight;
+      if(cut){
+        const x=s.cuts[part]+dx;
+        if(x<=s.left || x>=s.right || s.cuts.some((v,i)=>i!==part && Math.abs(v-x)*width<4)) return;
+        s.cuts[part]=x;
+      }else{
+        const x=s[part]+dx, y=s[left?'top':'bottom']+dy;
+        const span=(left?s.right-x:x-s.left)*width, depth=(left?s.bottom-y:y-s.top)*height;
+        if(x<0 || x>1 || y<0 || y>1 || depth<6 || span<Math.max(24,2*depth) ||
+           s.cuts.some(v=>left?v<=x:v>=x)) return;
+        s[part]=x;
+        s[left?'top':'bottom']=y;
+      }
+      Object.assign(box.style,{left:s.left*100+'%',top:s.top*100+'%',
+        width:(s.right-s.left)*100+'%',height:(s.bottom-s.top)*100+'%'});
+      const cuts=box.querySelectorAll('b'), grips=box.querySelectorAll('.grip:not(.corner)');
+      s.cuts.forEach((v,i)=>cuts[i].style.left=grips[i].style.left=(v-s.left)/(s.right-s.left)*100+'%');
+    }
+    button.onpointerdown=e=>{
+      if(e.button!==0 || !e.isPrimary) return;
+      button.setPointerCapture(e.pointerId);
+      origin={x:e.clientX,y:e.clientY,rect:sheet.getBoundingClientRect()};
+    };
+    button.onpointermove=e=>{
+      if(!origin || !button.hasPointerCapture(e.pointerId)) return;
+      const dx=e.clientX-origin.x, dy=e.clientY-origin.y;
+      if(!origin.moved){
+        if(Math.hypot(dx,dy)<3) return;
+        remember();
+        get('layoutUndo').disabled=false;
+        origin.moved=true;
+      }
+      move(dx/origin.rect.width,dy/origin.rect.height);
+      origin.x=e.clientX;
+      origin.y=e.clientY;
+    };
+    button.onclick=e=>{
+      e.stopPropagation();
+      if(cut && !(origin?.moved && e.detail)){
+        remember();
+        s.cuts.splice(part,1);
+      }
+      origin=null;
+      draw();
+    };
+    button.onpointercancel=()=>{origin=null;draw()};
+    button.onkeydown=e=>{
+      if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) return;
+      e.preventDefault();
+      remember();
+      move(((e.key==='ArrowRight')-(e.key==='ArrowLeft'))/img.naturalWidth,
+           ((e.key==='ArrowDown')-(e.key==='ArrowUp'))/img.naturalHeight);
+      get('layoutUndo').disabled=false;
+    };
+  }
   get('layoutExit').onclick=()=>window.frameElement ? parent.history.back() : history.back();
   dialog.oncancel=e=>e.preventDefault();
-  img.onerror=()=>warn('쪽을 표시하지 못했어요. 원본을 확인해 주세요.');
+  img.onerror=()=>{loading=false;draw();warn('쪽을 표시하지 못했어요. 원본을 확인해 주세요.')};
   dialog.showModal();
   loadPage();
   async function assemble(){

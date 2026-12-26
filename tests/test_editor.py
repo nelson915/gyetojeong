@@ -294,3 +294,46 @@ class EditorTests(unittest.TestCase):
             other.click('#nextMeasure')
             self.assertIn('4박', other.inner_text('#measureInfo'))
             browser.close()
+
+    def test_detect_layout_across_pages_and_keep_edits(self):
+        from gyetojeong_file.web import preview
+        from tests.test_pdf_pixels import score
+
+        with sync_playwright() as driver, tempfile.TemporaryDirectory() as temp:
+            chrome = shutil.which('chromium') or driver.chromium.executable_path
+            if not Path(chrome).exists():
+                self.skipTest('Chromium이 필요합니다.')
+            browser = driver.chromium.launch(executable_path=chrome)
+            page = browser.new_page()
+            page.set_default_timeout(5000)
+            path = Path(temp) / 'stems.pdf'
+            path.write_bytes(score(raster=True, count=2))
+            page.set_content(preview(path, dict(manualMeter='2/4', detectLayout='1')).decode())
+            page.wait_for_selector('#layoutDone:enabled')
+            # The long note stems reach both edges of the staff, just like barlines.
+            self.assertEqual(page.inner_text('#layoutCount'), '1단 · 2마디')
+            corner = page.locator('.corner').first
+            box = corner.bounding_box()
+            x, y = box['x'] + box['width']/2, box['y'] + box['height']/2
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x + 9, y + 4, steps=4)
+            page.mouse.up()
+            self.assertAlmostEqual(corner.bounding_box()['x'], box['x']+9, delta=1)
+            page.click('#layoutUndo')
+            self.assertAlmostEqual(corner.bounding_box()['x'], box['x'], delta=1)
+            page.click('.grip:not(.corner)')
+            page.select_option('#layoutPage', '1')
+            page.wait_for_selector('#layoutDone:enabled')
+            self.assertEqual(page.inner_text('#layoutCount'), '2단 · 3마디')
+            page.select_option('#layoutKey', '-2')
+            page.click('#layoutApplyKey')
+            page.select_option('#layoutPage', '0')
+            page.wait_for_selector('#layoutDone:enabled')
+            self.assertEqual(page.inner_text('#layoutCount'), '2단 · 3마디')
+            page.click('#layoutDone')
+            page.wait_for_selector('#noteTools')
+            data = page.locator('#state').evaluate('e=>JSON.parse(e.textContent).source.staves')
+            self.assertEqual([s['key'] for s in data.values()], [-2, -2])
+            self.assertEqual([len(s['bars']) for s in data.values()], [1, 2])
+            browser.close()

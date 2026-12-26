@@ -129,6 +129,9 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     page.click('#drawStaff')
     page.wait_for_function("!document.querySelector('#drawStaff').disabled")
     editor.locator('#layoutImage').evaluate('img=>img.decode()')
+    # Recover from a failed detection, then check paired staves and editable barlines.
+    editor.locator('#layoutDetect').click()
+    assert '찾지 못했어요' in editor.locator('#guideStep').inner_text()
     editor.locator('#layoutKey').select_option('1')
     sheet = editor.locator('#layoutSheet')
     dims = sheet.bounding_box()
@@ -463,6 +466,35 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     page.check('[name=workflow][value=manual]')
     page.set_input_files('#file', dict(name='direct.png', mimeType='image/png',
                                        buffer=piano_picture('png')))
+    page.click('#findStaff')
+    page.wait_for_function("!document.querySelector('#findStaff').disabled")
+    editor.locator('#layoutDone:enabled').wait_for()
+    assert '1단 · 2마디' == editor.locator('#layoutCount').inner_text()
+    editor.locator('#layoutGroup').select_option('all')
+    editor.locator('#layoutDetect').click()
+    assert '2단 · 4마디' == editor.locator('#layoutCount').inner_text()
+    editor.locator('#layoutUndo').click()
+    assert editor.locator('#layoutGroup').input_value() == 'upper'
+    grip = editor.locator('.grip:not(.corner)').first
+    box = grip.bounding_box()
+    x, y = box['x']+box['width']/2, box['y']+box['height']/2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x+20, y, steps=5)
+    page.mouse.up()
+    assert abs(grip.bounding_box()['x'] - box['x'] - 20) < 2
+    grip.click()
+    assert editor.locator('#layoutCount').inner_text() == '1단 · 1마디'
+    editor.locator('#layoutUndo').click()
+    editor.locator('#layoutUndo').click()
+    assert abs(grip.bounding_box()['x'] - box['x']) < 2
+    editor.locator('#layoutDelete').click()
+    assert editor.locator('#layoutDone').is_disabled()
+    editor.locator('#layoutUndo').click()
+    editor.locator('#layoutDone').click()
+    assert editor.locator('#measureList option').count() == 2
+    editor.locator('#home').click()
+    page.wait_for_selector('iframe', state='detached')
     page.click('#drawStaff')
     page.wait_for_function("!document.querySelector('#drawStaff').disabled")
     editor.locator('#layoutImage').evaluate('img=>img.decode()')
