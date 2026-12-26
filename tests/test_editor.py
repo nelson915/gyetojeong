@@ -132,6 +132,47 @@ class EditorTests(unittest.TestCase):
             second.pdf(path=str(Path(temp)/"print.pdf"), prefer_css_page_size=True)
             browser.close()
 
+    def test_note_arrows_apply_only_changes_and_validate(self):
+        with sync_playwright() as driver:
+            chrome = shutil.which('chromium') or driver.chromium.executable_path
+            if not Path(chrome).exists():
+                self.skipTest('Chromium이 필요합니다.')
+            browser = driver.chromium.launch(executable_path=chrome)
+            page = browser.new_page(viewport={'width': 360, 'height': 780}, has_touch=True)
+            page.set_default_timeout(5000)
+            notes = [Event(65, 8, measure='1', review='검토'), Event(None, 8, measure='1'),
+                     Event(70, 4, measure='2', review='검토')]
+            page.set_content(render(notes, '이동', '정악', 0))
+            page.tap('span[data-index="0"]')
+            self.assertTrue(page.is_disabled('#prevNote'))
+            page.tap('#nextNote')
+            self.assertEqual(page.input_value('#pitch'), '')
+            page.tap('#prevNote')
+            self.assertTrue(page.is_disabled('#undo'))
+            self.assertEqual(page.locator('[data-check]').count(), 2)
+            page.select_option('#pitch', '67')
+            page.fill('#beats', 'x')
+            page.tap('#nextNote')
+            self.assertEqual(page.input_value('#beats'), 'x')
+            page.fill('#beats', '2')
+            page.tap('#nextNote')
+            page.tap('#nextNote')
+            self.assertIn('2마디', page.inner_text('#location'))
+            self.assertTrue(page.is_disabled('#nextNote'))
+            page.fill('#lyric', '달')
+            page.tap('#prevNote')
+            page.tap('#prevNote')
+            self.assertEqual(page.input_value('#pitch'), '67')
+            page.select_option('#pitch', '60')
+            page.tap('#cancel')
+            self.assertEqual(page.locator('[data-check]').count(), 0)
+            page.tap('#undo')
+            self.assertEqual(page.locator('[data-check]').count(), 1)
+            page.tap('#undo')
+            self.assertEqual(page.locator('[data-check]').count(), 2)
+            self.assertTrue(page.is_disabled('#undo'))
+            browser.close()
+
     def test_review_and_listen(self):
         with sync_playwright() as driver:
             chrome = shutil.which("chromium") or driver.chromium.executable_path

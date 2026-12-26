@@ -72,6 +72,20 @@ dialog p {color:#476560; font-size:13px}
 #piano button[aria-pressed=true] {background:#14715c;color:white;border-color:#07503e}
 #piano button:active {background:#f6d49b;color:#163b35}
 #editor .actions {margin-top:12px}
+#noteNav {display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:center}
+#noteNav button {display:flex;align-items:center;justify-content:center;gap:7px;
+  background:#e8f1ee;color:#155346;font-weight:600;min-height:44px}
+#noteNav button:enabled:hover {background:#cae5db}
+#noteNav button span {font:22px/1 sans-serif}
+#noteNav small {display:block;color:#476560;line-height:1.6}
+#editor #location {text-align:center;margin:8px 0}
+@media (max-width:480px) {
+ #noteNav {position:sticky;top:-14px;z-index:3;background:white;padding:6px 0}
+ #editor {scroll-padding-block:64px}
+ #noteNav button {width:44px;padding:0}
+ #noteNav button b {display:none}
+ #noteNav small {font-size:11px}
+}
 #editHelp {margin-bottom:0}
 @media (max-width:480px) {
  #keyTools button {padding:8px 6px}
@@ -330,8 +344,12 @@ dialog p {color:#476560; font-size:13px}
 <main>@PAGES@</main>
 <dialog id="editor" aria-labelledby="heading">
 <form id="edit">
-<h2 id="heading">음표 편집</h2>
-<p id="location"></p>
+<div id="noteNav">
+<button type="button" id="prevNote" aria-label="이전 음" title="수정한 내용을 적용하고 이전 음으로"><span aria-hidden="true">←</span><b>이전 음</b></button>
+<div><h2 id="heading">음표 편집</h2><small>이동하면 수정 내용이 적용돼요</small></div>
+<button type="button" id="nextNote" aria-label="다음 음" title="수정한 내용을 적용하고 다음 음으로"><b>다음 음</b><span aria-hidden="true">→</span></button>
+</div>
+<p id="location" aria-live="polite"></p>
 <p id="reason" hidden></p>
 <div class="compare"><div>
 <div id="staffTools" hidden><b id="barTitle"></b><button type="button" id="zoom">오선 전체</button></div>
@@ -659,12 +677,19 @@ function setupRepair(event) {
   balance();
 }
 
+let initialFields, restChosen;
+function editFields() {
+  return [pitch.value, beats.value.trim(), lyric.value, ornament.value];
+}
 function editNote(index) {
   stopPreview();
   repair = isMissing(events[index]) && source.repair?.[events[index].measure];
   point = repairStep = barView = null;
   stopPractice();
   selected = index;
+  restChosen = false;
+  $('#prevNote').disabled = index===0;
+  $('#nextNote').disabled = index===events.length-1;
   if (workspace.mode === 'manual') selectEventBar(index);
   const reason = reviewReason(events[index], index);
   if (reason) lastReviewed = index;
@@ -687,7 +712,7 @@ function editNote(index) {
     $('#original img').src = 'data:image/png;base64,'+source.images[key];
     if (!repair) point = position;
   }
-  $('#location').textContent = where+' · '+flute.value+'대금';
+  $('#location').textContent = where+' · '+flute.value+'대금 · '+(index+1)+' / '+events.length;
   pitch.replaceChildren(new Option('△ 쉼표',''));
   for (let note=0; note<=127; note++) {
     const actual = note + shift;
@@ -704,6 +729,7 @@ function editNote(index) {
   const nearby = events[index-1]?.pitch ?? events[index+1]?.pitch ?? 60;
   showKeys(Math.floor(((event.pitch ?? nearby)+shift)/12)*12);
   setupRepair(event);
+  initialFields = editFields();
   if (!editor.open) editor.showModal();
   editor.scrollTop = 0;
   if (repair) {
@@ -760,7 +786,7 @@ function choosePitch(note) {
 }
 $('#octaveDown').onclick = ()=>showKeys(keyBase-12);
 $('#octaveUp').onclick = ()=>showKeys(keyBase+12);
-$('#rest').onclick = () => { pitch.value = ''; pitch.onchange(); };
+$('#rest').onclick = () => { restChosen = true; pitch.value = ''; pitch.onchange(); };
 pitch.onchange = () => {
   stopPreview();
   balance();
@@ -823,8 +849,20 @@ async function playPreview(single) {
   }
 };
 $('#cancel').onclick = () => editor.close();
+// Browsing alone must not mark unreviewed notes as checked or fill an empty bar.
+function moveNote(direction) {
+  if (selected+direction<0 || selected+direction>=events.length) return;
+  const changed = editFields().some((value,i)=>value!==initialFields[i]);
+  if (!changed && !(repair && restChosen)) return editNote(selected+direction);
+  if ($('#edit').reportValidity()) applyNote(direction);
+}
+$('#prevNote').onclick = () => moveNote(-1);
+$('#nextNote').onclick = () => moveNote(1);
 $('#edit').onsubmit = e => {
   e.preventDefault();
+  applyNote(0, e.submitter === $('#continue'));
+};
+function applyNote(direction, continueBar=false) {
   const event = events[selected];
   const units = enteredUnits();
   if (!units) {
@@ -859,14 +897,17 @@ $('#edit').onsubmit = e => {
   events[selected] = {...event, checked:true, pitch:pitch.value === '' ? null : Number(pitch.value),
     ticks:units/6, ornament:ornament.disabled ? "" : ornament.value, lyric:lyric.disabled ? '' : lyric.value};
   redraw();
-  if (remaining && e.submitter === $('#continue')) {
+  if (direction) {
+    editNote(selected+direction);
+  } else if (remaining && continueBar) {
     editNote(selected+1);
     if (units <= remaining) {
       beats.value = beatText(units);
       beats.oninput();
+      initialFields = editFields();
     }
   } else editor.close();
-};
+}
 $('#undo').onclick = () => {
   const action = historyStack.pop();
   if (action.restore) {
