@@ -40,6 +40,57 @@ class EditorTests(unittest.TestCase):
             self.assertIn("추천 +3", page.inner_text("#analysis > summary"))
             browser.close()
 
+    def test_jeongak_chart_and_alternatives(self):
+        # Read the supplied chart bottom to top, including half holes.
+        expected = """
+            ●●●●●● ●●●●●◐ ●●●●●○ ●●●●○● ●●●●○○ ●●●○○○
+            ●●◐○○○ ●●○○○● ●○●○○● ●○○○○● ○●●○○● ○○○○○○
+            ○●●●●● ●●●●●◐ ●●●●●○ ●●●●○● ●●●●○○ ●●●○○○
+            ●●◐○○○ ●●○○○○ ●○●○○○ ●○○○○● ○○○○○● ○●●○○○
+            ○●●●○● ●●●○○● ●●○○○● ●○○○○● ●○○●●● ○○○●●●
+        """.split()
+        with sync_playwright() as driver:
+            chrome = shutil.which("chromium") or driver.chromium.executable_path
+            if not Path(chrome).exists():
+                self.skipTest("Chromium이 필요합니다.")
+            browser = driver.chromium.launch(executable_path=chrome)
+            page = browser.new_page(viewport={'width': 390, 'height': 844})
+            page.set_default_timeout(5000)
+            notes = [Event(n, 4) for n in range(58, 88)]
+            page.set_content(render(notes, '정악 안공표', '정악', 0))
+            titles = page.locator('span[data-note]').evaluate_all('els=>els.map(el=>el.title)')
+            self.assertEqual(len(titles), 30)
+            for i, (title, pattern) in enumerate(zip(titles, expected)):
+                register = ['저취', '평취', '역취'][i//12]
+                self.assertTrue(title.startswith(f'{register} · 기본 {pattern}'), title)
+                self.assertNotIn('운지 미확인', title)
+            self.assertIn('반공 확인 4회', page.inner_text('#analysis summary'))
+            page.click('span[data-index="18"]')
+            self.assertIn('제3공 반공', page.inner_text('#fingers'))
+            rows = page.locator('.fingeringRow b')
+            for offset, patterns in [
+                (1, ['●●●●●◐']), (3, ['●●●●○●', '●●●●○○']),
+                (7, ['●●○○○●', '●●○○○○']), (19, ['●●○○○○']),
+                (24, ['○●●●○●', '●●●○○○', '●●●○○●', '○●●●○○']),
+                (27, ['●○○○○●', '●○○○●●', '●○○○○○'])
+            ]:
+                page.select_option('#pitch', str(58+offset))
+                self.assertEqual(rows.all_text_contents(), patterns)
+            page.select_option('#pitch', '84')
+            self.assertIn('제2공 반공', page.inner_text('#fingers'))
+            self.assertNotIn('반공 확인', page.inner_text('#fingers'))
+            page.select_option('#pitch', '88')
+            self.assertIn('운지 미확인', page.inner_text('#fingers'))
+            page.click('#cancel')
+            page.click('[data-step="1"]')
+            page.click('span[data-index="0"]')
+            self.assertIn('제6공 반공', page.inner_text('#fingers'))
+            page.click('#cancel')
+            page.select_option('#flute', '산조')
+            page.click('span[data-index="7"]')
+            self.assertEqual(rows.all_text_contents(), ['●●●○○○'])
+            browser.close()
+
     def test_edit_undo_and_reopen(self):
         with sync_playwright() as driver, tempfile.TemporaryDirectory() as temp:
             chrome = shutil.which("chromium") or driver.chromium.executable_path

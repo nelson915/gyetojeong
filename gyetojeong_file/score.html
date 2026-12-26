@@ -97,7 +97,12 @@ dialog p {color:#476560; font-size:13px}
 #analysis button {font-family:Yul,sans-serif; background:#e8f1ee; margin:3px}
 #analysis button:hover {background:#cce5dc}
 #analysis p,#fingers {line-height:1.65}
-#fingers {background:#edf5ef; padding:10px}
+#fingers {background:#edf5ef; padding:10px; border-radius:8px}
+#fingers strong {margin:0; font-size:13px}
+.fingeringRow {display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px}
+.fingeringRow b {font:17px/1.6 sans-serif; letter-spacing:2px}
+.fingeringRow:first-of-type {font-weight:700;color:#155346}
+.fingeringRow small {color:#934119}
 #ornament {padding:6px; margin:10px auto}
 .beat span[data-mark] {display:flex;align-items:center;justify-content:center}
 .beat span[data-mark]::after {content:attr(data-mark);font:6pt/1 sans-serif;writing-mode:vertical-rl;color:#974320}

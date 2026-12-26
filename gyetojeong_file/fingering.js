@@ -1,7 +1,18 @@
-// 국립남도국악원 『대금』 14쪽. 전폐음부터 반음 단위, 제1공부터 제6공 순서.
+// 전폐음부터 반음 단위, 제1공부터 제6공 순서.
+// primary: 제공된 「2. 대금 안공표(按孔表)」 黃=E♭. patterns: 국립남도국악원 『대금』 14쪽.
 // 1 막기, 0 열기, h 반공. 공백으로 대체 운지를 구분한다.
 const charts = {
   정악: {
+    primary: [
+      // 저취 㑣~㽔
+      '111111','11111h','111110','111101','111100','111000',
+      '11h000','110001','101001','100001','011001','000000',
+      // 평취 林~㶋
+      '011111','11111h','111110','111101','111100','111000',
+      '11h000','110000','101000','100001','000001','011000',
+      // 역취 淋~㶂
+      '011101','111001','110001','100001','100111','000111'
+    ],
     patterns: {
       0:'111111', 2:'111110', 3:'111100', 5:'111000',
       7:'110000 110001', 8:'101001 101000', 9:'100001 100000', 10:'011001 000000',
@@ -30,11 +41,14 @@ const charts = {
 function fingering(actual) {
   const chart = charts[flute.value];
   const n = actual - state.lowest[flute.value];
-  const patterns = chart.patterns[n]?.split(' ') || [];
+  const primary = chart.primary?.[n];
+  const textbook = chart.patterns[n]?.split(' ') || [];
+  const patterns = primary ? [primary, ...textbook.filter(p => p !== primary)] : textbook;
   const reasons = [];
   const outside = n < 0 || n > chart.top;
   const unknown = !outside && !patterns.length;
-  const half = chart.half.includes(n);
+  // Keep the range guide's cautions for extended notes and both instruments.
+  const half = chart.half.includes(n) || !!patterns[0]?.includes('h');
   const adjust = chart.widen.includes(n) || chart.narrow.includes(n);
   const difficult = chart.difficult.includes(n);
   const extended = chart.extended.includes(n);
@@ -45,23 +59,38 @@ function fingering(actual) {
   if (difficult) reasons.push('매우 어려움');
   if (extended) reasons.push('확장 음역');
   if (unknown) reasons.push('운지 미확인');
-  const cross = patterns.length && patterns.every(p => /0.*1/.test(p));
+  const cross = /0.*1/.test(patterns[0] || '');
   if (cross) reasons.push('교차운지');
   const register = outside ? '' : ['저취','평취','역취'][Math.floor(n/12)];
   const cost = 8*difficult + 4*half + 3*adjust + 2*unknown + extended + Number(cross);
   return {outside, half, adjust, unknown, register, patterns, reasons, cost};
 }
 
+function holes(pattern) {
+  return pattern.replace(/[01h]/g, c => ({'1':'●','0':'○',h:'◐'})[c]);
+}
+
 function describe(actual) {
-  const info = fingering(actual);
-  const holes = info.patterns.map(pattern => pattern.replace(/[01h]/g, c =>
-    ({'1':'●','0':'○',h:'◐'})[c])).join(' / ');
-  return [info.register, holes, ...info.reasons].filter(Boolean).join(' · ');
+  const {register, patterns, reasons} = fingering(actual);
+  const [main, ...others] = patterns.map(holes);
+  return [register, main && '기본 '+main, others.length && '대체 '+others.join(' / '),
+          ...reasons].filter(Boolean).join(' · ');
 }
 
 function showFingering() {
-  $('#fingers').textContent = pitch.value === '' ? '쉼표' :
-    describe(Number(pitch.value)+shift)+'　(1→6공 · ● 막기 ○ 열기 ◐ 반공)';
+  const panel = $('#fingers');
+  panel.replaceChildren();
+  if (pitch.value === '') { panel.textContent = '쉼표'; return; }
+  const {register, patterns, reasons} = fingering(Number(pitch.value)+shift);
+  element(panel,'strong',[register,...reasons].filter(Boolean).join(' · '));
+  if (!patterns.length) return;
+  patterns.forEach((pattern,i) => {
+    const row = element(panel,'span',i ? '대체 ' : '기본 ');
+    row.className = 'fingeringRow';
+    element(row,'b',holes(pattern));
+    if (pattern.includes('h')) element(row,'small','제'+(pattern.indexOf('h')+1)+'공 반공');
+  });
+  element(panel,'small','1→6공　● 막기　○ 열기　◐ 반공');
 }
 
 function shiftName(value) {
