@@ -362,14 +362,14 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
     # A short secondary beam beside a dotted eighth often extends less
     # than one staff space. Require both a common beam and a distinct hook.
     for i, note in enumerate(notes):
-        if note[2] != .5 or note not in tips:
+        if note[2] not in (.5, .25) or note not in tips:
             continue
         x, tip, side = tips[note]
         for d in (-1, 1):
             if not 0 <= i+d < len(notes):
                 continue
             other = notes[i+d]
-            if other[2] != .75 or other not in tips:
+            if other[2] != note[2]*1.5 or other not in tips:
                 continue
             end, height, direction = tips[other]
             if (side != direction or abs(height-tip) > g or abs(end-x) < 1.5*g
@@ -378,10 +378,20 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
             def stripe(dx, dy):
                 ratio = dx*g/abs(end-x)
                 return density(x+d*dx*g, tip+(height-tip)*ratio-side*dy*g, .2, .22)
-            if (all(stripe(dx, .24) > .65 for dx in (.4, .95))
-                    and all(stripe(dx, 1.) > .65 for dx in (.25, .48))
-                    and stripe(.4, .63) < .4 and stripe(1.05, 1.) < .35):
-                notes[i] = (*note[:2], .25)
+            if note[2] == .25:
+                # A dotted sixteenth and a 32nd share two beams. The
+                # third hook can overlap a staff line, so require ink
+                # above and below that line, with a gap to beam two.
+                hook = (all(stripe(dx, dy) > .65 for dx in (.35, .65)
+                            for dy in (.24, 1., 1.63, 1.93))
+                        and stripe(.45, 1.38) < .45
+                        and stripe(abs(end-x)/g-.5, 1.76) < .45)
+            else:
+                hook = (all(stripe(dx, .24) > .65 for dx in (.4, .95))
+                        and all(stripe(dx, 1.) > .65 for dx in (.25, .48))
+                        and stripe(.4, .63) < .4 and stripe(1.05, 1.) < .35)
+            if hook:
+                notes[i] = (*note[:2], note[2]/2)
                 if directions is not None:
                     directions[notes[i]] = directions[note]
                 break
@@ -478,6 +488,21 @@ def read_symbols(rows, staff, marks, detail=False):
                     rests[i] = x, y, length*1.5
                     break
     return rests, signs
+
+
+def recover_rests(rows, staff, marks, rests, detector):
+    """Confirm rests obscured in projection by lyrics or chord names."""
+    inside, _ = read_symbols(rows, staff, marks, detail=True)
+    g = staff.gap
+    for x, y, duration in inside:
+        if duration not in (1, .5) or any(abs(x-u) < g for u, _, _ in rests):
+            continue
+        expected = "rest_quarter" if duration == 1 else "rest_eighth"
+        for offset in (0, -.15, .15):
+            probability, kind = detector.at(x+offset*g, staff.top+2*g)
+            if kind == expected and probability > .98:
+                rests.append((x, y, duration))
+                break
 
 
 def exclude_sign_stems(marks, signs, gap):
@@ -665,15 +690,25 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
             detected = detector.signature(start)
             if detected:
                 key = detected
-        if key is None and not printed_meter and len(repeats) < 4:
-            # Without time digits an isolated accidental may look like a key.
-            repeats.append(detector.signature(staff.left + 15 * staff.gap))
         if printed_meter:
             printed[printed_meter] += 1
             primary = read_staff(staff, detector, start)
         else:
             primary = read_staff(staff)
         bounds, marks, symbols, signs, directions = primary
+        if not printed_meter:
+            vote = key is None and len(repeats) < 4
+            # Sharp strokes can look like stems with hollow noteheads.
+            suspect = any(x < staff.left+10*staff.gap and beats == 2 for x, _, beats in marks)
+            if vote or (suspect and not region):
+                detected, end = detector.signature_span(staff.left+15*staff.gap)
+                if vote:
+                    repeats.append(detected)
+                if end and not region:
+                    start = end
+                    marks[:] = [n for n in marks if n[0]+.6*staff.gap >= start]
+            if not region:
+                recover_rests(rows, staff, marks, symbols, detector)
         if paired and not region:
             for x in shared_barlines(staff_rows, staff, staff.top+9*staff.gap):
                 if all(abs(x-b) > 1.5*staff.gap for b in bounds):
@@ -719,6 +754,8 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
         bounds, marks, symbols, signs, directions = primary
         notes, measures, rests, used_signs = [], [], [], []
         retries = {}
+        # Apply the same header exclusion to every contrast retry.
+        skip_header = not region and not printed_meter and start > staff.left+3.3*staff.gap
         # On later systems a time signature is usually absent. Preserve
         # complete bars and use the other reader for unresolved bars only.
         passes = (None, 'other', 155, 185, 135, 208) if repaired else (None, 'other', 135, 208)
@@ -778,7 +815,7 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                     candidates, silence, accidentals, stems = retries[threshold]
                 events = []
                 for x, y, beats in candidates:
-                    if not left <= x < right:
+                    if not left <= x < right or (skip_header and x+.6*staff.gap < start):
                         continue
                     head = next(note_heads(staff, [(x, y, '˙' if beats == 2 else 'œ')]), None)
                     if head:

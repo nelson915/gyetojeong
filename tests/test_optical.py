@@ -33,6 +33,16 @@ def example(font="Bravura"):
 
 
 class OpticalTests(unittest.TestCase):
+    def test_header_exclusion_requires_ordered_signs(self):
+        detector = Detector(b"", 400, Staff(0, 400, 40, 10))
+        signs = {(40, 40)}
+        detector.at = lambda x, y, **kw: (1., "sharp" if (x, y) in signs else "background")
+        self.assertEqual(detector.signature_span(150), (1, None))
+        signs.add((52, 55))
+        key, end = detector.signature_span(150)
+        self.assertEqual(key, 2)
+        self.assertTrue(52 < end < 62)
+
     def test_repeated_key_requires_two_votes_and_a_majority(self):
         self.assertEqual(repeated_signature([3, 3, 0]), 3)
         self.assertEqual(repeated_signature([-2, -2]), -2)

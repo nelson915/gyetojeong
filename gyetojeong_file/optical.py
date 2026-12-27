@@ -114,6 +114,9 @@ class Detector:
         return staff.left + 3.3 * g, None
 
     def signature(self, start):
+        return self.signature_span(start)[0]
+
+    def signature_span(self, start):
         """Check for an ordered run of key signs between clef and time digits."""
         from gyetojeong_file.pdf_notes import KEY_ROWS
 
@@ -148,8 +151,10 @@ class Detector:
                 count += 1
                 x = found + 0.78 * g
             if count:
-                results.append(sign * count)
-        return results[0] if len(results) == 1 else 0
+                results.append((sign * count, x))
+        value, end = results[0] if len(results) == 1 else (0, None)
+        # A single accidental could belong to the first note.
+        return value, end if abs(value) >= 2 else None
 
     def heads(self, x, a, b):
         g, top = self.g, self.staff.top

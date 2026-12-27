@@ -56,3 +56,35 @@ class RhythmRetryTests(unittest.TestCase):
         self.assertEqual(lengths(), [1, 1])
         self.draw.rectangle((137, 190, 163, 200), fill=1)
         self.assertEqual(lengths(), [4])
+
+    def test_dotted_sixteenth_needs_third_hook_for_32nd(self):
+        for x in (155, 215):
+            self.draw.ellipse((x, 100, x+24, 120), fill=1)
+            self.draw.line((x, 110, x, 225), fill=1, width=2)
+        for base in (225, 210):
+            self.draw.rectangle((155, base-10, 215, base), fill=1)
+        self.draw.ellipse((187, 106, 194, 113), fill=1)
+
+        def lengths():
+            return [n[2] for n in read_marks(self.rows(), self.staff)[1]]
+
+        self.assertEqual(lengths(), [.375, .25])
+        self.draw.rectangle((195, 185, 215, 195), fill=1)
+        self.assertEqual(lengths(), [.375, .125])
+
+    def test_rest_under_chord_label_requires_matching_classifier(self):
+        from unittest.mock import Mock
+        from gyetojeong_file.pdf_pixels import recover_rests
+        self.draw.line([(209, 113), (221, 131), (210, 145), (222, 166)], fill=1, width=7)
+        self.draw.rectangle((198, 58, 231, 77), fill=1)
+        rows = self.rows()
+        rests, _ = read_symbols(rows, self.staff, [])
+        self.assertEqual(rests, [])
+        detector = Mock()
+        detector.at.return_value = (.999, 'head_half')
+        recover_rests(rows, self.staff, [], rests, detector)
+        self.assertEqual(rests, [])
+        detector.at.return_value = (.999, 'rest_quarter')
+        for _ in range(2):
+            recover_rests(rows, self.staff, [], rests, detector)
+        self.assertEqual([r[2] for r in rests], [1])
