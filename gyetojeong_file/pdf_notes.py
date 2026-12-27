@@ -85,7 +85,7 @@ def staff_clefs(staff, glyphs):
                   and abs((y-staff.top)/staff.gap-positions[c]) < .5)
 
 
-def note_heads(staff, glyphs, staves=()):
+def note_heads(staff, glyphs, staves=(), *, guitar=False):
     # 높은음자리표 아래 첫 줄은 E4. 반 칸마다 한 음계씩 이동한다.
     bottom = staff.top + 4 * staff.gap
     clefs = staff_clefs(staff, glyphs)
@@ -96,7 +96,7 @@ def note_heads(staff, glyphs, staves=()):
         if staves and nearest_staff(staves, y) != staff:
             continue
         steps = (bottom - y) * 2 / staff.gap
-        if not -6 <= round(steps) <= 19:
+        if not (-7 if guitar else -6) <= round(steps) <= 19:
             continue
         clef = next((c for pos, c in reversed(clefs) if pos <= x), "&")
         bottom_step = 2*7+4 if clef == "?" else 4*7+2  # G2 or E4
@@ -286,15 +286,18 @@ def guitar_pro_symbols(spans, staves, drawings):
     if not all(not upper.accompaniment and tab.accompaniment and
                1.25 < tab.gap/upper.gap < 2 for upper, tab in pairs):
         return
-    mapping = {"A": "˙", "B": "œ", "D": "#", "G": "n", "=": "w"}
+    mapping = {"A": "˙", "B": "œ", "D": "#", "G": "n", "=": "w", "R": "≈", "M": "K"}
     for staff, _ in pairs:
         g = staff.gap
         yield staff.left, staff.top+3*g, "&"
         for drawing in drawings:
             r = drawing['rect']
             if (drawing['type'] == 'f' and 1 < r.width/g < 1.25
-                    and .4 < r.height/g < .6 and abs(r.y1-staff.top-2*g) < .1*g):
-                yield r.x0, r.y1, "∑"
+                    and .4 < r.height/g < .6):
+                if abs(r.y1-staff.top-2*g) < .1*g:
+                    yield r.x0, r.y1, "Ó"
+                elif abs(r.y0-staff.top-g) < .1*g:
+                    yield r.x0, r.y0, "∑"
         for char in chars:
             x, y = char["origin"]
             c = char["c"]
@@ -356,7 +359,7 @@ def extract_pages(pages, on_system=None):
             labels = printed_numbers(staff, bounds, words)
             if not systems and labels.get(1) == 1 and 0 not in labels:
                 next_bar = 0
-            notes = list(note_heads(staff, glyphs, staves))
+            notes = list(note_heads(staff, glyphs, staves, guitar=bool(guitar)))
             small = {(round(c["origin"][0], 2), round(c["origin"][1], 2))
                      for span in spans if 0 < span.get("size", 0) < 2.7*staff.gap
                      for c in span["chars"]}

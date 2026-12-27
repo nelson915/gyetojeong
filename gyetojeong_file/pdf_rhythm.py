@@ -17,10 +17,11 @@ def capacity(meter):
 def stem_tip(note, stems, gap):
     """아래 기둥은 머리 왼쪽, 위 기둥은 오른쪽에서 출발한다."""
     x, y = note["x"], note["y"]
+    width = 1.1 if note.get("symbol") == "mute" else 1.3
     for r in stems:
         if abs(r.x0-x) < .2*gap and abs(r.y0-y) < .35*gap:
             return r.x0, r.y1
-        if abs(r.x0-x-1.3*gap) < .25*gap and abs(r.y1-y) < .35*gap:
+        if abs(r.x0-x-width*gap) < .25*gap and abs(r.y1-y) < .35*gap:
             return r.x0, r.y0
     return None
 
@@ -119,12 +120,14 @@ def align_seconds(notes, stems, gap):
     for left, right in zip(columns, columns[1:]):
         a, b = left[0], right[0]
         if (a["measure"] != b["measure"] or not 1.05*gap < b["x"]-a["x"] < 1.4*gap
-                or a["symbol"] not in ("œ", "˙") or any(n["symbol"] != a["symbol"] for n in left+right)
+                or a["symbol"] not in ("œ", "˙", "mute") or any(n["symbol"] != a["symbol"] for n in left+right)
                 or not any(.4*gap < abs(u["y"]-v["y"]) < .6*gap for u in left for v in right)):
             continue
         top = min(n["y"] for n in left+right)
         bottom = max(n["y"] for n in left+right)
-        if not any(abs(r.x0-b["x"]) < .15*gap and
+        # Narrow cross heads may overhang their shared stem.
+        tolerance = .22 if a["symbol"] == "mute" else .15
+        if not any(abs(r.x0-b["x"]) < tolerance*gap and
                    ((abs(r.y0-top) < .35*gap and r.y1 > bottom+gap)
                     or (abs(r.y1-bottom) < .35*gap and r.y0 < top-gap))
                    for r in stems):
@@ -191,18 +194,25 @@ def read_system(system, drawings, glyphs, words=()):
     if system.get("guitar"):
         # Cross heads are muted strums. Keep the shared stem duration
         # as one silence, never as the pitch of a fretted note.
+        muted = []
         for x, y, c in sorted(marks):
-            if c != "mute" or any(abs(x-r["x"]) < .4*g for r in rests):
+            if c != "mute":
                 continue
             bar = next((b for b in system["measures"] if b["left"] <= x < b["right"]), None)
             if bar:
-                group = [v for u, v, k in marks if k == "mute" and abs(u-x) < .4*g]
-                length = next((d for v in group if (d := read_length(
-                    dict(x=x, y=v, symbol="œ"), stems, beams, marks, g))), None)
-                rests.append(dict(x=x, y=y, measure=bar["number"], kind="rest",
-                                  beats=length, symbol="mute", estimated=True))
+                hit = dict(x=x, y=y, measure=bar["number"], symbol="mute")
+                hit["beats"] = read_length(hit, stems, beams, marks, g)
+                muted.append(hit)
+        align_seconds(muted, stems, g)
+        for hit in highest_notes(muted, g):
+            rests.append(dict(x=hit["x"], y=hit["y"], measure=hit["measure"], kind="rest",
+                              beats=hit["beats"], symbol="mute", estimated=True))
         dots = [d["rect"] for d in drawings if d["type"] == "f"
                 and .34*g < d["rect"].width < .5*g and .34*g < d["rect"].height < .5*g]
+        for rest in rests:
+            if rest["symbol"] == "Ó" and any(
+                    1.4*g < r.x0-rest["x"] < 2.3*g and abs(r.y1-rest["y"]) < .55*g for r in dots):
+                rest["beats"] *= 1.5
     system["rests"] = rests
     for n in system["notes"]:
         n.update(kind="note", beats=read_length(n, stems, beams, marks, g))
@@ -331,7 +341,9 @@ def save_workbook(path, systems, order=None, locations=None):
             tied = (event.get("tie_in") and previous and previous.get("tie_out")
                     and event["midi"] == previous["midi"])
             review = "음표 중심이 오선 기준 위치에서 벗어났습니다." if event.get("review") else None
-            if event.get("estimated"):
+            if event.get("symbol") == "mute":
+                review = "기타 뮤트를 쉼표로 바꿨어요. 원본에서 길이를 확인하세요."
+            elif event.get("estimated"):
                 review = "그림에서 추정한 음높이와 길이입니다. 원본을 확인하세요."
             if event.get("chord"):
                 review = "화음에서 가장 높은 음을 선택했습니다. 원본을 확인하세요."

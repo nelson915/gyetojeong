@@ -40,21 +40,43 @@ class ScoreLayouts(unittest.TestCase):
         self.assertFalse(repeated_pickup(bounds, marks, rests, 10, 4))
 
     def test_guitar_pro_chord_with_tab_and_accidental(self):
-        drawings = []
-        def line(*coords):
-            drawings.append(dict(type='s', rect=pymupdf.Rect(*coords), items=[('l',)]))
-        for y in [*range(50, 91, 10), *range(170, 246, 15)]:
-            line(10, y, 390, y)
-        line(10, 50, 10, 245)
-        for x in (100, 170, 240, 310):
-            line(x, 50, x, 110)
-        chars = [('4', 55, 60), ('4', 55, 80), ('D', 90, 50), ('B', 100, 50),
-                 ('B', 100, 85), ('B', 170, 50), ('B', 240, 50), ('B', 310, 50)]
-        spans = [dict(font='Guitar Pro 5', size=50, origin=(x, y),
-                      chars=[dict(c=c, origin=(x, y))]) for c, x, y in chars]
-        self.assertFalse(list(guitar_pro_symbols(spans, [Staff(10, 390, 50, 10)], drawings)))
-        system, = extract_pages([(400, drawings, [], spans)], annotate_system)
+        system = self.guitar_bar([('D', 90, 50), ('B', 100, 50), ('B', 100, 85),
+                                  ('B', 170, 50), ('B', 240, 50), ('B', 310, 50)],
+                                 [(x, 50, 110) for x in (100, 170, 240, 310)])
         self.assertTrue(system['guitar'])
         self.assertEqual(system['meter'], '4/4')
         self.assertEqual([n['midi'] for n in system['notes']], [78]*4)
         self.assertEqual(system['measures'][0]['rhythm'], 'ok')
+
+    def guitar_bar(self, chars, stems, fills=()):
+        drawings = []
+        for y in [*range(50, 91, 10), *range(170, 246, 15)]:
+            drawings.append(dict(type='s', rect=pymupdf.Rect(10, y, 390, y), items=[('l',)]))
+        for x, top, bottom in [(10, 50, 245), *stems]:
+            drawings.append(dict(type='s', rect=pymupdf.Rect(x, top, x, bottom), items=[('l',)]))
+        for rect in fills:
+            drawings.append(dict(type='f', rect=pymupdf.Rect(*rect), items=[('re',)]))
+        spans = [dict(font='Guitar Pro 5', size=50, origin=(x, y),
+                      chars=[dict(c=c, origin=(x, y))])
+                 for c, x, y in [('4', 55, 60), ('4', 55, 80), *chars]]
+        self.assertFalse(list(guitar_pro_symbols(spans, [Staff(10, 390, 50, 10)], drawings)))
+        system, = extract_pages([(400, drawings, [], spans)], annotate_system)
+        return system
+
+    def test_guitar_low_e_anchors_upper_chord(self):
+        bar = self.guitar_bar([('B', 100, 125), ('B', 100, 65), ('B', 200, 125)],
+                              [(113, 25, 125), (213, 85, 125)])
+        self.assertEqual([(n['written'], n['beats']) for n in bar['notes']],
+                         [('C5', 1), ('E3', 1)])
+
+    def test_guitar_displaced_muted_heads_share_one_stroke(self):
+        bar = self.guitar_bar([('B', 100, 60), ('C', 200, 105), ('C', 200, 55),
+                               ('C', 212, 50), ('C', 250, 80)],
+                              [(100, 60, 100), (210, 15, 105), (261, 45, 80)])
+        self.assertEqual([r['beats'] for r in bar['rests']], [1, 1])
+
+    def test_guitar_dotted_half_rest_and_sixteenth(self):
+        bar = self.guitar_bar([('R', 220, 60), ('B', 260, 70), ('M', 260, 110)],
+                              [(260, 70, 110)], [(100, 65, 111, 70), (118, 65, 122, 69)])
+        self.assertEqual([r['beats'] for r in bar['rests']], [3, .25])
+        self.assertEqual(bar['notes'][0]['beats'], .25)
