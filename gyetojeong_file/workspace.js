@@ -73,7 +73,7 @@ function renderWorkspace() {
     range.style.left = Math.max(0, Math.min(...positions)-1.5)+'%';
     range.style.right = Math.max(0, 100-Math.max(...positions)-1.5)+'%';
   }
-  const info = [state.meter+'박자'];
+  const info = [(source?.meters?.[bar.number] ?? state.meter)+'박자'];
   if (key) {
     const [page, system] = key.split('-');
     info.push(page+'쪽 '+(source.staves?.[key]?.relocated ? '직접 지정' : system+'단'));

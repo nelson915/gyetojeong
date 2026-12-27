@@ -207,6 +207,9 @@ def source_points(images, positions, locations, systems=()):
             number = str(bar["number"])
             bounds = [max(0, (bar["left"]-left)/width), min(1, (bar["right"]-left)/width)]
             staff['bars'][number] = bounds
+            meter = bar.get('meter') or system.get('meter')
+            if meter and meter != systems[0].get('meter'):
+                source.setdefault('meters', {})[number] = meter
             if "unread" in bar:
                 source.setdefault("repair", {})[number] = dict(
                     left=bounds[0], right=bounds[1], top=staff['top'], gap=staff['gap'], key=staff['key'])

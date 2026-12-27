@@ -495,3 +495,26 @@ class EditorTests(unittest.TestCase):
             self.assertEqual([s['key'] for s in data.values()], [-2, -2])
             self.assertEqual([len(s['bars']) for s in data.values()], [1, 2])
             browser.close()
+
+    def test_manual_display_uses_pdf_measure_meter(self):
+        from gyetojeong_file.pdf_score import source_points
+
+        system = dict(page=1, system=1, staff=dict(top=50), key=0, meter='4/4',
+                      measures=[dict(number=i, left=i*100, right=i*100+100, meter=m)
+                                for i, m in enumerate(['4/4', '3/4', '4/4'], 1)])
+        source = source_points({}, {'1-1': (0, 400, 10)},
+                               [(1, 1, x) for x in (120, 220, 320)], [system])
+        notes = [Event(65, ticks, measure=str(i)) for i, ticks in enumerate([16, 12, 16], 1)]
+        with sync_playwright() as driver:
+            chrome = shutil.which('chromium') or driver.chromium.executable_path
+            if not Path(chrome).exists():
+                self.skipTest('Chromium이 필요합니다.')
+            browser = driver.chromium.launch(executable_path=chrome)
+            page = browser.new_page()
+            page.set_default_timeout(5000)
+            page.set_content(render(notes, '변박', '정악', 0, source=source))
+            page.select_option('#workflow', 'manual')
+            for i, meter in enumerate(['4/4', '3/4', '4/4']):
+                page.select_option('#measureList', index=i)
+                self.assertIn(meter+'박자', page.inner_text('#measureInfo'))
+            browser.close()
