@@ -294,6 +294,40 @@ class EditorTests(unittest.TestCase):
             self.assertEqual(page.input_value('#pitch'), '65')
             browser.close()
 
+    def test_relocate_cropped_measure_and_undo(self):
+        from gyetojeong_file.web import preview
+        from tests.test_pdf_pixels import score
+
+        with sync_playwright() as driver, tempfile.TemporaryDirectory() as temp:
+            chrome = shutil.which('chromium') or driver.chromium.executable_path
+            if not Path(chrome).exists():
+                self.skipTest('Chromium이 필요합니다.')
+            browser = driver.chromium.launch(executable_path=chrome)
+            page = browser.new_page(viewport={'width': 390, 'height': 844}, has_touch=True)
+            page.set_default_timeout(5000)
+            path = Path(temp) / 'score.pdf'
+            path.write_bytes(score(raster=True))
+            page.set_content(preview(path, dict(pdfDraft='auto')).decode())
+            page.select_option('#workflow', 'manual')
+            page.tap('#togglePage')
+            page.locator('#pageImage').evaluate('img=>img.decode()')
+            before = page.inner_text('#eventList')
+            page.tap('#placeBar')
+            area = page.locator('.placeArea')
+            box = area.bounding_box()
+            for x, y in [(5, 80), (130, 120)]:
+                area.tap(position={'x': box['width']*x/360, 'y': box['height']*y/220})
+            self.assertIn('직접 지정', page.inner_text('#measureInfo'))
+            self.assertEqual(page.inner_text('#eventList'), before)
+            self.assertEqual(page.get_attribute('[data-tool=note]', 'aria-pressed'), 'true')
+            page.locator('#pagePins .writeArea').tap(position={'x': box['width']*12/360, 'y': box['height']*95/220})
+            self.assertEqual(page.locator('#eventList button').count(), 3)
+            page.tap('#undo')
+            page.tap('#undo')
+            self.assertIn('1쪽 1단', page.inner_text('#measureInfo'))
+            self.assertEqual(page.inner_text('#eventList'), before)
+            browser.close()
+
     def test_staff_entry_and_playback_range(self):
         from gyetojeong_file.web import preview
         from tests.test_pdf_pixels import score
@@ -387,6 +421,36 @@ class EditorTests(unittest.TestCase):
             self.assertEqual(other.locator('.notePin.added').count(), 1)
             other.click('#nextMeasure')
             self.assertIn('4박', other.inner_text('#measureInfo'))
+            browser.close()
+
+    def test_layout_split_line_and_time_digit_on_piano(self):
+        with sync_playwright() as driver:
+            chrome = shutil.which('chromium') or driver.chromium.executable_path
+            if not Path(chrome).exists():
+                self.skipTest('Chromium이 필요합니다.')
+            browser = driver.chromium.launch(executable_path=chrome)
+            page = browser.new_page()
+            script = Path(__file__).parents[1]/'gyetojeong_file'/'detect-layout.js'
+            page.add_script_tag(content=script.read_text(encoding='utf8'))
+            rows = page.evaluate("""async () => {
+                const c = document.createElement('canvas');
+                c.width=500; c.height=260;
+                const ctx=c.getContext('2d');
+                ctx.fillStyle='white'; ctx.fillRect(0,0,500,260);
+                ctx.fillStyle='black';
+                for(const y of [50,59,61,70,80,90,160,170,180,190,200])
+                    ctx.fillRect(20,y,460,1);
+                for(const x of [20,230,479]) ctx.fillRect(x,50,1,151);
+                ctx.fillRect(75,50,1,41);
+                const img=new Image();
+                img.src=c.toDataURL();
+                await img.decode();
+                return detectLayout(img,true);
+            }""")
+            self.assertEqual(len(rows), 1)
+            self.assertAlmostEqual(rows[0]['top'], 50/260)
+            self.assertEqual(len(rows[0]['cuts']), 1)
+            self.assertAlmostEqual(rows[0]['cuts'][0], 230/500)
             browser.close()
 
     def test_detect_layout_across_pages_and_keep_edits(self):

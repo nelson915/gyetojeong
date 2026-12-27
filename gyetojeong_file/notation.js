@@ -65,6 +65,11 @@ function showTools(bar,key) {
   const staff = source?.staves?.[key];
   const bounds = staff?.bars[bar.number];
   const frame = bounds && staffFrame(key);
+  const canPlace = !!(workspace.fullPage && frame);
+  placeBar.hidden = !canPlace;
+  if (!canPlace && tool==='place') tool = 'select';
+  placeBar.textContent = tool==='place' ? '지정 취소' : '마디 위치 지정';
+  placeBar.setAttribute('aria-pressed',String(tool==='place'));
   box.hidden = !frame;
   if (!frame) { tool='select'; return; }
   const writing = tool==='note' || tool==='rest';
@@ -79,6 +84,7 @@ function showTools(bar,key) {
     tool==='delete' ? '삭제할 원이나 아래 음표·쉼표를 누르세요. 마지막 음은 같은 길이의 쉼표로 바뀝니다.' :
     '선택한 마디의 연두색 영역을 누르세요. '+(tool==='note' ? '높이에 따라 음이 정해져요.' : '가로 위치에 쉼표를 넣어요.')+
     ' 입력을 마치면 선택을 누르세요.';
+  if (tool==='place') return placeMeasure(bar,key);
   if (!writing) return;
   const layer = $(workspace.fullPage ? '#pagePins' : '#stripPins');
   const area = element(layer,'div');
@@ -187,4 +193,73 @@ function insertAt(bar,key,x,row) {
     changeNotes(bar.index+(next<0 ? points.length : next),0,[note],[point]);
   }
   toolHint.textContent = (pitch===null ? '쉼표' : pitchName(pitch))+' '+beatText(units)+'박 입력 · 계속 입력하거나 선택을 누르세요.';
+}
+
+// Re-anchor one measure independently of the detected strip. The original
+// notes and their order stay intact, even when the old strip began too late.
+const placeBar = $('#placeBar');
+placeBar.onclick = () => chooseTool(tool==='place' ? 'select' : 'place');
+
+function placeMeasure(bar,key) {
+  const image = $('#pageImage'), page = source.pages[workspace.page];
+  const area = element($('#pagePins'),'div');
+  area.className = 'writeArea placeArea';
+  toolHint.textContent = bar.number+'마디의 맨 위 오선 왼쪽 끝을 누르세요. 음과 길이는 유지됩니다.';
+  let start;
+  area.onclick = e=>{
+    const rect = area.getBoundingClientRect();
+    const x = (e.clientX-rect.left)/rect.width, y = (e.clientY-rect.top)/rect.height;
+    if (!image.complete || !image.naturalWidth) return;
+    if (!start) {
+      start = [x,y];
+      const marker = element(area,'span');
+      marker.style.left = x*100+'%';
+      marker.style.top = y*100+'%';
+      toolHint.textContent = '같은 마디의 맨 아래 오선 오른쪽 끝을 누르세요.';
+      return;
+    }
+    const [left,top] = start, span = x-left, gap = (y-top)/4;
+    const w = image.naturalWidth, h = image.naturalHeight;
+    if (gap*h<2 || span*w<4*gap*h) {
+      toolHint.textContent = '첫 지점보다 오른쪽 아래에 있는 오선의 다섯째 줄 끝을 누르세요.';
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1,Math.sqrt(2000000/(span*w*gap*14*h)));
+    canvas.width = Math.round(span*w*scale);
+    canvas.height = Math.round(14*gap*h*scale);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(image,left*w,(top-5*gap)*h,span*w,14*gap*h,0,0,canvas.width,canvas.height);
+    const ordinal = workspace.bar;
+    const old = source.points.slice(bar.index,bar.index+bar.notes.length);
+    const staff = source.staves[key], [l,r] = staff.bars[bar.number];
+    const system = 'm'+(ordinal+1), id = (workspace.page+1)+'-'+system;
+    const prev = [source.images[id],source.staves[id],page.anchors[system],source.repair?.[bar.number]];
+    const geometry = {top:5/14,gap:1/14,key:staff.key??0,bottom:staff.bottom??old[0][3]??2};
+    source.images[id] = canvas.toDataURL('image/png').split(',')[1];
+    page.anchors[system] = [left,top+2*gap,span,gap,0,w/h];
+    source.staves[id] = {...geometry,bars:{[bar.number]:[0,1]},relocated:true};
+    if (prev[3]) source.repair[bar.number] = {...geometry,left:0,right:1};
+    old.forEach((p,i)=>{
+      const pos = (p[1]-l*100)/(r-l);
+      source.points[bar.index+i] = [id,pos>0 && pos<100 ? pos : 100*(i+.5)/old.length,...p.slice(2)];
+    });
+    historyStack.push({restore(){
+      source.points.splice(bar.index,old.length,...old);
+      if (prev[1]) [source.images[id],source.staves[id],page.anchors[system]] = prev;
+      else {
+        delete source.images[id];
+        delete source.staves[id];
+        delete page.anchors[system];
+      }
+      if (prev[3]) source.repair[bar.number] = prev[3];
+      workspace.bar = ordinal;
+      tool = 'select';
+    }});
+    tool = 'note';
+    $('#pinsOn').checked = true;
+    redraw();
+  };
 }

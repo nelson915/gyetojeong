@@ -76,7 +76,7 @@ function renderWorkspace() {
   const info = [state.meter+'박자'];
   if (key) {
     const [page, system] = key.split('-');
-    info.push(page+'쪽 '+system+'단');
+    info.push(page+'쪽 '+(source.staves?.[key]?.relocated ? '직접 지정' : system+'단'));
   }
   info.push('합계 '+beatText(bar.notes.reduce((n, e) => n+Math.round(e.ticks*6), 0))+'박');
   info.push('확인할 마디 '+targets.length+'개');

@@ -243,6 +243,10 @@ dialog p {color:#476560; font-size:13px}
 #noteTools label {margin-left:auto;font-size:13px}
 #workspace #toolHint {font-size:13px;margin:6px 2px 0}
 #workspace #barDelta {color:#a33c12;font-weight:bold}
+#pageTools #placeBar[aria-pressed=true] {background:#155346;color:white}
+#pagePins .placeArea {background:#0aad8510;touch-action:pan-x pan-y pinch-zoom;z-index:4}
+.placeArea span {position:absolute;width:14px;height:14px;transform:translate(-50%,-50%);
+  border-radius:50%;background:#d75f11;box-shadow:0 0 0 2px white;pointer-events:none}
 .writeArea {position:absolute;inset:0;cursor:crosshair;background:#0aad8530;z-index:2;touch-action:manipulation}
 #workspace .restPin {border-radius:3px;color:#155346;font-size:12px;line-height:1;display:grid;place-content:center}
 #workspace.deleting .notePin,#workspace.deleting #eventList button {cursor:pointer}
@@ -322,6 +326,7 @@ dialog p {color:#476560; font-size:13px}
 <select id="pageList" aria-label="원본 쪽 선택"></select>
 <button id="nextPage" aria-label="다음 쪽">›</button>
 <button id="locateBar">현재 마디</button>
+<button id="placeBar" hidden>마디 위치 지정</button>
 <div class="zoom">
 <button id="zoomOut" aria-label="원본 축소">−</button>
 <span id="pageScale" aria-live="polite"></span>
@@ -707,7 +712,7 @@ function editNote(index) {
     const bounds = staff?.bars?.[event.measure];
     if (repair) barView = repair;
     else if (bounds && bounds[1]>bounds[0]) barView = {...staff,left:bounds[0],right:bounds[1]};
-    where += ' · '+page+'쪽 '+system+'단';
+    where += ' · '+page+'쪽 '+(staff?.relocated ? '직접 지정' : system+'단');
     $('#original').hidden = false;
     $('#original img').src = 'data:image/png;base64,'+source.images[key];
     if (!repair) point = position;

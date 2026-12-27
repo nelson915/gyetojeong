@@ -25,7 +25,8 @@ function detectLayout(image,upperOnly){
     }
     if(right-left<w*.32) continue;
     const prev=lines.at(-1);
-    if(prev && prev.end===y-1){
+    // Downsampling can split one horizontal line into two dark edges.
+    if(prev && prev.end>=y-2){
       prev.end=y;
       if(right-left>prev.right-prev.left) Object.assign(prev,{left,right});
     }else lines.push({start:y,end:y,left,right});
@@ -61,20 +62,24 @@ function detectLayout(image,upperOnly){
     for(const edge of ['left','right']){
       if(Math.abs(a[edge]-b[edge])>2*g) continue;
       for(let x=Math.max(0,Math.round(a[edge]-g));x<Math.min(w,a[edge]+g);x++)
-        if(vertical(x,a.bottom,b.top)>.9) return true;
+        if(vertical(x,a.bottom,b.top,true)>.85) return true;
     }
     return false;
   }
 
-  function bars(s){
+  function bars(s,lower){
     const {left,right,top,bottom,gap:g}=s;
     const candidates=[];
     // Reject stems ending in a solid note head or protruding above the staff.
     for(let x=Math.round(left+4*g);x<right-1.5*g;x++){
-      if(vertical(x,top,bottom)<.94) continue;
+      // A shared piano bar crosses the gap. A time digit (e.g. 4/4)
+      // finishes at the bottom line, even if it looks like a full stem.
+      const shared=lower && vertical(x,bottom,lower.top,true)>.8 &&
+        vertical(x,top,bottom,true)>.8 && vertical(x,lower.top,lower.bottom,true)>.8;
+      if(!shared && (vertical(x,top,bottom)<.94 || lower && x<left+7*g)) continue;
       const above=top>=.65*g && vertical(x,top-.65*g,top-.28*g,true)>.75;
       const below=bottom+.65*g<h && vertical(x,bottom+.28*g,bottom+.65*g,true)>.75;
-      const through=(bottom+7*g<h && vertical(x,bottom,bottom+7*g,true)>.96) ||
+      const through=shared || (bottom+7*g<h && vertical(x,bottom,bottom+7*g,true)>.96) ||
                     (top>7*g && vertical(x,top-7*g,top,true)>.96);
       if(!through && (above || below)) continue;
       if(!through && [top,top+.48*g,bottom-.48*g,bottom].some(y=>[-1,1].some(dir=>{
@@ -95,6 +100,8 @@ function detectLayout(image,upperOnly){
     }
     return candidates.map(c=>(c.start+c.end)/(2*w));
   }
-  return staves.filter((s,i)=>!upperOnly || !i || !connected(staves[i-1],s))
-    .map(s=>({left:s.left/w,right:s.right/w,top:s.top/h,bottom:s.bottom/h,cuts:bars(s)}));
+  const linked=staves.map((s,i)=>i>0 && connected(staves[i-1],s));
+  return staves.flatMap((s,i)=>upperOnly && linked[i] ? [] :
+    [{left:s.left/w,right:s.right/w,top:s.top/h,bottom:s.bottom/h,
+      cuts:bars(s,linked[i+1] && staves[i+1])}]);
 }

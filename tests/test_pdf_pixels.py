@@ -105,6 +105,28 @@ class PixelReader(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name)/'melody.pdf'
 
+    def test_faded_piano_opening_and_shared_barlines(self):
+        # A single broken line used to move the entire staff past the first
+        # measure. No brace survives, but two faint internal bars join the pair.
+        with pymupdf.open() as doc:
+            page = doc.new_page(width=450, height=250)
+            for y in [60, 70, 80, 90, 100, 170, 180, 190, 200, 210]:
+                left = 173 if y == 70 else 15
+                page.draw_line((left, y), (435, y), color=(.73,)*3 if y<150 else (0,)*3, width=1)
+            for x in [155, 295]:
+                page.draw_line((x, 60), (x, 210), width=1, color=(.8,)*3)
+            for x in (76, 125, 205, 250, 342, 389):
+                page.draw_oval((x-12, 85, x, 95), color=None, fill=(0, 0, 0))
+                page.draw_line((x, 90), (x, 55))
+                page.draw_oval((x-12, 195, x, 205), color=None, fill=(0, 0, 0))
+                page.draw_line((x, 200), (x, 165))
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), colorspace=pymupdf.csGRAY)
+        system, = read_page(pix.samples, pix.width, 2, 1, 1, '2/4', 0)
+        self.assertAlmostEqual(system['staff']['top'], 60, delta=1)
+        self.assertAlmostEqual(system['measures'][0]['left'], 15, delta=1)
+        self.assertEqual([n['measure'] for n in system['notes']], [1, 1, 2, 2, 3, 3])
+        self.assertEqual([n['midi'] for n in system['notes']], [67]*6)
+
     def test_region_keeps_pickup_and_rejects_only_wrong_length(self):
         with pymupdf.open(stream=score(raster=True), filetype='pdf') as doc:
             pix = doc[0].get_pixmap(matrix=pymupdf.Matrix(2, 2), colorspace=pymupdf.csGRAY)

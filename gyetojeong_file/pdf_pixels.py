@@ -30,12 +30,15 @@ def staves(rows, repaired=False):
                           band.to_bytes(len(row), 'little'))
         else:
             # Bridge small breaks from JPEG compression.
-            line = re.sub(b'(?<=\x01)\x00{1,5}(?=\x01)', b'\x01', row)
+            line = re.sub(b'(?<=\x01)\x00{1,5}(?=\x01)', lambda m: b'\x01'*len(m[0]), row)
         run = max(RUN.finditer(line), key=lambda m: len(m[0]))
         if len(run[0]) < len(row)*.4:
             continue
         if lines and y == lines[-1][1]+1:
             lines[-1][1] = y
+            # The faint outer row of an antialiased line may only cover half a bar.
+            if len(run[0]) > lines[-1][3]-lines[-1][2]:
+                lines[-1][2:] = [run.start(), run.end()]
         else:
             lines.append([y, y, run.start(), run.end()])
     for i in range(len(lines)-4):
@@ -45,10 +48,31 @@ def staves(rows, repaired=False):
         if not 9 <= gap <= 100 or any(abs(y-centers[0]-j*gap) > gap*.1
                                      for j, y in enumerate(centers)):
             continue
-        left = max(line[2] for line in group)
-        right = min(line[3] for line in group)
+        # A single broken line must not crop the opening or closing measures.
+        left = sorted(line[2] for line in group)[2]
+        right = sorted(line[3] for line in group)[2]
         if right-left > 9*gap:
             yield Staff(left, right, centers[0], gap)
+
+
+def shared_barlines(rows, staff, end):
+    """Thin vertical strokes crossing a piano system, including the white gap."""
+    g = staff.gap
+    first, last = round(staff.top+.2*g), round(end)
+    if last > len(rows) or last-first < 7*g:
+        return []
+    # Check the inter-staff whitespace first to avoid scanning every column.
+    strokes = []
+    for x in range(staff.left+round(4*g), staff.right-round(1.5*g)):
+        if not any(rows[y][x] for y in range(round(staff.top+5*g), round(staff.top+6*g))):
+            continue
+        if sum(row[x] for row in rows[first:last]) < .92*(last-first):
+            continue
+        if strokes and x-strokes[-1][1] < .5*g:
+            strokes[-1][1] = x
+        else:
+            strokes.append([x, x])
+    return [(a+b)/2 for a, b in strokes if b-a < .5*g]
 
 
 def melody_staves(rows, mode, repaired=False):
@@ -64,7 +88,7 @@ def melody_staves(rows, mode, repaired=False):
         if abs(lower.gap-g) > .15*g:
             return False
         between = rows[round(upper.top+4.2*g):round(lower.top-.2*g)]
-        if not between:
+        if not between or len(between) > 18*g:
             return False
         # A broken horizontal line can shorten the detected staff. Use
         # the outer margin of the pair, never an interior bar line.
@@ -72,7 +96,10 @@ def melody_staves(rows, mode, repaired=False):
             for x in range(max(0, edge-round(g)), min(len(rows[0]), edge+round(g))):
                 if sum(row[x] for row in between) >= .9*len(between):
                     return True
-        return False
+        # A faded brace or clipped margin can leave only internal bar lines.
+        # Require two independent strokes spanning both staves.
+        shared = shared_barlines(rows, upper, lower.top+3.8*lower.gap)
+        return len(shared) >= 2
 
     i = 0
     while i < len(found):
@@ -592,11 +619,13 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
     staff_rows = rows
     # Compression can fade thin lines while the noteheads remain dark.
     # Separate line detection from note density to preserve hollow heads.
-    if repaired or not any(staves(rows)):
+    dark_staves = list(staves(rows, repaired))
+    if repaired or not dark_staves or (not region and mode != 'solo'):
         # Deskewing fades thin lines. Prefer the wider complete staff, but
         # keep the first mask when raising the threshold merges lines.
         lighter = raster(bytes(int(i < 210) for i in range(256)))
-        if any(staves(lighter, repaired)):
+        light_staves = list(staves(lighter, repaired))
+        if light_staves and (repaired or len(light_staves) > len(dark_staves)):
             staff_rows = lighter
             stem_rows = raster(bytes(int(i < 200) for i in range(256)))
     if not any(staves(staff_rows, repaired)):
@@ -645,6 +674,11 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
         else:
             primary = read_staff(staff)
         bounds, marks, symbols, signs, directions = primary
+        if paired and not region:
+            for x in shared_barlines(staff_rows, staff, staff.top+9*staff.gap):
+                if all(abs(x-b) > 1.5*staff.gap for b in bounds):
+                    bounds.append(x)
+            bounds.sort()
         layouts.append((staff, paired, primary, start, printed_meter))
         if meter == 'auto':
             for left, right in zip(bounds, bounds[1:]):
@@ -689,6 +723,8 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
         # complete bars and use the other reader for unresolved bars only.
         passes = (None, 'other', 155, 185, 135, 208) if repaired else (None, 'other', 135, 208)
         passes += ('detail', 'fine', 'voices')
+        if paired and stem_rows is not None:
+            passes += ('thin', 'faint')
         windows = region[1] if region else ((l, r, None, 2) for l, r in zip(bounds, bounds[1:]))
         for left, right, target, bottom in windows:
             bar = dict(number=first, left=left/scale, right=right/scale, review=False)
@@ -698,11 +734,18 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                 candidates, silence, accidentals, stems = marks, symbols, signs, directions
                 if threshold is not None:
                     if threshold not in retries:
-                        if threshold in ('detail', 'fine', 'voices'):
+                        if threshold in ('detail', 'fine', 'voices', 'thin', 'faint'):
                             # A darker mask separates touching stems and dots. Probe
                             # both beams on that same mask, including sloped hooks.
                             ink, mask = rows, stem_rows
-                            if threshold != 'detail':
+                            if threshold in ('thin', 'faint'):
+                                # Upscaling faint stems can join one to a neighboring
+                                # staff line. Vary only the stem mask, keeping heads dark.
+                                level = 202 if threshold == 'thin' else 214
+                                if level not in alternatives:
+                                    alternatives[level] = raster(bytes(int(i < level) for i in range(256)))
+                                mask = alternatives[level]
+                            elif threshold != 'detail':
                                 if 155 not in alternatives:
                                     alternatives[155] = raster(bytes(int(i < 155) for i in range(256)))
                                 ink = mask = alternatives[155]
@@ -728,7 +771,8 @@ def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=Fal
                                         signs, directions_at_level)
                         aligned = len(limits) == len(bounds) and all(
                             abs(x-y) < .4*staff.gap for x, y in zip(limits, bounds))
-                        retries[threshold] = proposal if region or aligned else None
+                        retries[threshold] = proposal if region or aligned or (paired and all(
+                            any(abs(x-b) < .4*staff.gap for b in bounds) for x in limits)) else None
                     if retries[threshold] is None:
                         continue
                     candidates, silence, accidentals, stems = retries[threshold]
