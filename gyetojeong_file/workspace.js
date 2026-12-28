@@ -91,7 +91,7 @@ function renderWorkspace() {
     const midi = event.pitch === null ? null : event.pitch+shift;
     const name = midi === null ? '쉼표' : yul(event.pitch)+' '+pitchName(midi);
     const missing = isMissing(event);
-    element(button, 'span', missing ? '? '+gapName : name);
+    element(button, 'span', missing ? '? '+gapName : (continuesTie(index) ? '붙임 · ' : '')+name);
     element(button, 'small', beatText(Math.round(event.ticks*6))+'박');
     button.className = missing ? 'missing' : event.checked ? 'checked' :
                        pending.has(index) ? 'pending' : '';

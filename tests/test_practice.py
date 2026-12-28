@@ -93,3 +93,33 @@ class PracticeTests(unittest.TestCase):
         self.assertAlmostEqual(messages[1][1]-messages[0][1], 500, delta=1)
         self.assertEqual(messages[2][0], messages[0][0])
         self.assertEqual(messages[-2:], ["clear", [[128, 69, 0], None]])
+
+    def test_cross_bar_tie_in_full_and_clipped_midi(self):
+        p = self.page
+        notes = [Event(65, 16, measure='1', tie='a'),
+                 Event(65, 8, measure='2', tie='a', review='확인'),
+                 Event(65, 8, measure='2')]
+        p.set_content(render(notes, "붙임", "정악", 0))
+        p.select_option('#workflow', 'manual')
+        p.select_option('#measureList', index=1)
+        self.assertIn('합계 4박', p.inner_text('#measureInfo'))
+        self.assertIn('붙임', p.inner_text('#eventList'))
+        self.assertEqual(p.locator('main [data-note]').count(), 2)
+
+        def midi():
+            with p.expect_download() as file:
+                p.click('#midi')
+            return file.value.path().read_bytes()
+
+        # One six-beat note and a separate attack of the same pitch.
+        self.assertIn(bytes.fromhex('904158 9640 804100 00 904158 8740 804100'), midi())
+        p.fill('#fromBar', '2')
+        self.assertIn(bytes.fromhex('904158 8740 804100 00 904158 8740 804100'), midi())
+        p.click('#reviewNext')
+        self.assertIn('앞 음과 붙임', p.inner_text('#location'))
+        p.select_option('#pitch', '66')
+        p.click('#apply')
+        self.assertEqual(p.locator('main [data-note]').count(), 3)
+        self.assertIn(bytes.fromhex('904258'), midi())
+        p.click('#undo')
+        self.assertEqual(p.locator('main [data-note]').count(), 2)

@@ -111,7 +111,7 @@ def prepare_xml(mxl, tiff):
         left = 0
         previous = None
         for m in measures:
-            for n in m.findall("note"):
+            for position, n in enumerate(m.findall("note")):
                 x = left + scale*(float(n.get("default-x", "0"))+6)
                 pitch = pitch_key(n)
                 if (pitch and previous and pitch == pitch_key(previous[0])
@@ -124,7 +124,9 @@ def prepare_xml(mxl, tiff):
                                           ET.Element("tie", type=mode))
                         corrections.append(m.get("number"))
                         source["reviews"][len(source["points"])-1] = "이미지 곡선을 근거로 붙임줄을 보완했습니다."
-                if n.find("tie[@type='stop']") is None and n.find("notations/tied[@type='stop']") is None:
+                # Preserve the first printed position even on a tied continuation.
+                stops = n.findall("tie") + n.findall("notations/tied")
+                if position == 0 or not any(t.get("type") in ("stop", "continue") for t in stops):
                     source["points"].append([key, round(100*x/strip.shape[1], 3)])
                 previous = n, x
             left += scale*float(m.get("width"))

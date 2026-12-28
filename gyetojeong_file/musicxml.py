@@ -181,7 +181,7 @@ def piano_line(measure, divisions, staff, voice, scale, capacity):
     return result
 
 
-def parse_part(root, part_id=None, staff=None, voice=None, *, reviews=None):
+def parse_part(root, part_id=None, staff=None, voice=None, *, reviews=None, chains=None):
     if root.tag != "score-partwise":
         raise ValueError("score-partwise MusicXML만 지원합니다.")
     part = next((p for p in root.findall("part") if not part_id or p.get("id") == part_id), None)
@@ -244,13 +244,17 @@ def parse_part(root, part_id=None, staff=None, voice=None, *, reviews=None):
         raise ValueError("선택한 오선과 성부에 음표가 없습니다.")
     rows, pending = [], None
     for index in play_order(bars):
-        for pitch, ticks, lyric, ties, ornament, reason in bars[index]["notes"]:
+        for position, (pitch, ticks, lyric, ties, ornament, reason) in enumerate(bars[index]["notes"]):
             # An omitted chord tone may carry the other end of a tie.
             if staff and ("stop" not in ties or pending != pitch):
                 pending = None
             if not staff and (("stop" in ties) != (pending is not None) or (pending and pending != pitch)):
                 raise ValueError(f"{bars[index]['label']}마디 붙임줄을 확인하세요.")
-            if pending:
+            split = pending and chains is not None and position == 0
+            if split:
+                chain = chains.setdefault(len(rows)-1, str(len(rows)))
+                chains[len(rows)] = chain
+            if pending and not split:
                 rows[-1][2] += ticks
             else:
                 name, octave, sign = pitch
@@ -272,7 +276,8 @@ def generate(path, part=None, instrument="정악", shift=0, title=None, pdf=True
              staff=None, voice=None):
     root = document(path)
     reviews = {}
-    rows, pickup = parse_part(root, part, staff, voice, reviews=reviews)
+    chains = {}
+    rows, pickup = parse_part(root, part, staff, voice, reviews=reviews, chains=chains)
     if source:
         reviews.update(source.get("reviews", {}))
     if source and "points" in source and len(source["points"]) != len(rows):
@@ -281,10 +286,10 @@ def generate(path, part=None, instrument="정악", shift=0, title=None, pdf=True
     meter = score_meter(selected)
     book = Workbook()
     sheet = book.active
-    sheet.append(["gyenames", "octave", "beats", "lyrics", "accidental", "measure", "ornament", "meter", "pickup", "review"])
+    sheet.append(["gyenames", "octave", "beats", "lyrics", "accidental", "measure", "ornament", "meter", "pickup", "review", "tie"])
     for index, row in enumerate(rows):
         sheet.append(row[:6] + [row[6] if len(row)>6 else None, meter,
-                                pickup if index == 0 else None, reviews.get(index)])
+                                pickup if index == 0 else None, reviews.get(index), chains.get(index)])
         for col in (4, 6):
             sheet.cell(sheet.max_row, col).data_type = "s"
     sheet.freeze_panes = "A2"

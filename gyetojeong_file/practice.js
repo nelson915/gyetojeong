@@ -22,6 +22,11 @@ function setScoreLength(length, offset) {
   if (full) lastBar.value = max;
 }
 
+function continuesTie(index) {
+  const event = events[index], prev = events[index-1];
+  return !!event.tie && event.tie === prev?.tie && event.pitch !== null && event.pitch === prev.pitch;
+}
+
 function selection() {
   for (const field of [tempo, firstBar, lastBar]) {
     if (!field.reportValidity()) return;
@@ -36,7 +41,7 @@ function selection() {
     Math.min(scoreLength, pickupUnits + +lastBar.value * barUnits);
   const notes = [];
   let tick = 0;
-  for (const event of events) {
+  for (const [index,event] of events.entries()) {
     const next = tick + Math.round(event.ticks * 6);
     if (event.pitch !== null && next > start && tick < end) {
       const key = event.pitch + shift;
@@ -44,7 +49,10 @@ function selection() {
         position.textContent = 'MIDI 음역 초과 · 이조를 확인하세요';
         return;
       }
-      notes.push({key, at:Math.max(0, tick-start), end:Math.min(next,end)-start});
+      // Starting a range inside a tie still needs its own note-on.
+      const stop = Math.min(next,end)-start;
+      if (tick > start && continuesTie(index)) notes.at(-1).end = stop;
+      else notes.push({key, at:Math.max(0, tick-start), end:stop});
     }
     tick = next;
     if (tick >= end) break;

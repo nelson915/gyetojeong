@@ -55,3 +55,21 @@ class ScoreAssemblyTests(unittest.TestCase):
             self.assertEqual([c.value for c in book.active["D"]], ["lyrics", "봄", "봄"])
             self.assertEqual(book["원본 대조"].max_row, 2)
             self.assertEqual(book["연주 순서"]["C3"].value, 2)
+
+    def test_cross_bar_chain_preserves_positions_and_repeats(self):
+        from gyetojeong_file.gyetojeong import read_score, timeline
+        notes = [dict(measure=i, offset=0, x=10*i, y=20, kind='note', beats=4,
+                      written='C4', midi=60, alter=0, tie_in=i>1, tie_out=i<3)
+                 for i in (1, 2, 3)]
+        bars = [dict(number=i, beats=4, expected=4, rhythm='ok', left=0) for i in (1, 2, 3)]
+        system = dict(page=1, system=1, staff=dict(top=20), notes=notes, rests=[],
+                      meter='4/4', measures=bars)
+        locations = []
+        with tempfile.TemporaryDirectory() as d:
+            path = save_workbook(Path(d)/'song.pdf', [system], [1, 2, 3]*2, locations)
+            events = read_score(path, 0)
+        self.assertEqual([p[2] for p in locations], [10, 20, 30]*2)
+        self.assertEqual([e.measure for e in events], ['1', '2', '3']*2)
+        beats, labels, _ = timeline(events, 0, '4/4')
+        self.assertEqual(list(labels.values()), ['1', '2', '3']*2)
+        self.assertEqual([i for i, b in enumerate(beats) if b], [0, 1, 12, 13])

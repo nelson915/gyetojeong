@@ -56,6 +56,29 @@ class ScanTests(unittest.TestCase):
         cv2.ellipse(self.page, (125, 116), (25, 7), 0, 0, 180, 0, 2)
         self.assertTrue(tie_arc(self.page, 100, 150, 110, 10))
 
+    def test_scan_keeps_tied_head_at_new_bar(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from gyetojeong_file.scan_score import prepare_xml
+        from gyetojeong_file.musicxml import generate
+        from gyetojeong_file.gyetojeong import read_score
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'test.xml'
+            path.write_text('<score-partwise><part id="P1">' + ''.join(
+                f'<measure number="{i}" width="100"><attributes><divisions>1</divisions>'
+                '<time><beats>4</beats><beat-type>4</beat-type></time></attributes>'
+                '<note default-x="12"><pitch><step>C</step><octave>4</octave></pitch>'
+                f'<duration>4</duration><tie type="{mode}"/></note></measure>'
+                for i, mode in enumerate(['start', 'stop'], 1)) + '</part></score-partwise>')
+            with patch('gyetojeong_file.scan_score.strips', return_value=[('1-1', self.page, 100, 10)]):
+                score, source, _ = prepare_xml(path, None)
+            self.assertEqual(len(source['points']), 2)
+            events = read_score(generate(score, pdf=False, source=source), 0)
+            self.assertTrue(events[0].tie)
+            self.assertEqual(events[0].tie, events[1].tie)
+
     def test_empty_sheet_divisions(self):
         from gyetojeong_file.musicxml import xml
         from gyetojeong_file.scan_score import normalize

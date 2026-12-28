@@ -43,6 +43,7 @@ class Event:
     ornament: str = ""
     review: str = ""
     checked: bool = False
+    tie: str = ""
 
 
 def yul(pitch, instrument, shift=0):
@@ -84,7 +85,7 @@ def parse_event(row, key):
     pitch = 60 + (octave - 1) * 12 + STEPS[name] + change
     if not 0 <= pitch <= 127:
         raise ValueError("옥타브 범위를 확인하세요.")
-    return Event(pitch, ticks, row.get("lyrics", ""), row.get("measure", ""), ornament, review)
+    return Event(pitch, ticks, row.get("lyrics", ""), row.get("measure", ""), ornament, review, tie=row.get("tie", ""))
 
 
 def read_score(path, key, *, include_settings=False):
@@ -128,16 +129,22 @@ def timeline(events, pickup, meter):
         raise ValueError("못갖춘마디 길이를 확인하세요.")
     time = column*24 - lead if lead else 0
     beats, labels = [], {}
+    previous = None
     for event in events:
+        continued = (event.tie and previous and event.tie == previous.tie
+                     and event.pitch is not None and event.pitch == previous.pitch)
         end = time + round(event.ticks*6)
         while len(beats)*24 < end:
             beats.append({})
         index, offset = divmod(time, 24)
-        beats[index][offset] = event
+        if not continued:
+            beats[index][offset] = event
+            sustain = index + 1
         if event.measure and (not lead or index >= column):
             labels.setdefault(index - index % METERS[meter], event.measure)
-        if event.pitch is not None and end > (index+1)*24:
-            beats[index+1][0] = "－"
+        if event.pitch is not None and end > sustain*24:
+            beats[sustain][0] = "－"
+        previous = event
         time = end
     return beats, labels, column
 

@@ -452,7 +452,9 @@ function reviewReason(event, index) {
 $('#reviewNext').onclick = () => {
   const index = questions.find(i => i > lastReviewed) ?? questions[0];
   if (index === undefined) return;
-  main.querySelector('span[data-index="'+index+'"]').scrollIntoView({block:'center'});
+  let anchor = index;
+  while (continuesTie(anchor)) anchor--;
+  main.querySelector('span[data-index="'+anchor+'"]').scrollIntoView({block:'center'});
   editNote(index);
 };
 
@@ -552,13 +554,16 @@ function drawBeat(cell, slots, label) {
 
 function redraw() {
   const begin = state.pickup ? state.column*24 - Math.round(state.pickup*24) : 0;
-  let tick = begin;
+  let tick = begin, sustain;
   const grid = [];
   events.forEach((event, index) => {
     const beat = Math.floor(tick/24);
-    (grid[beat] ??= [])[tick%24] = index;
+    if (!continuesTie(index)) {
+      (grid[beat] ??= [])[tick%24] = index;
+      sustain = beat+1;
+    }
     tick += Math.round(event.ticks*6);
-    if (event.pitch !== null && tick > (beat+1)*24) grid[beat+1] = [-1];
+    if (event.pitch !== null && tick > sustain*24) (grid[sustain] ??= [])[0] = -1;
   });
   const pages = Math.ceil(tick/(state.column*8*24));
   while (main.childElementCount > pages) main.lastElementChild.remove();
@@ -705,6 +710,7 @@ function editNote(index) {
   $('#audioStatus').textContent = '';
   const event = events[index];
   let where = event.measure ? '원본 '+event.measure+'마디' : (index+1)+'번째 음';
+  if (continuesTie(index)) where += ' · 앞 음과 붙임';
   if (source) {
     const [key, position] = source.points[index];
     const [page, system] = key.split('-');
@@ -823,15 +829,22 @@ async function playPreview(single) {
     const next = [];
     let time = audio.currentTime + .01;
     const radius = single ? 0 : 2;
-    for (let i=Math.max(0,selected-radius); i<=Math.min(events.length-1,selected+radius); i++) {
-      const midi = i === selected ? (pitch.value === '' ? null : Number(pitch.value)) : events[i].pitch;
-      const duration = single ? .45 : Math.min(1.5, events[i].ticks * .15);
+    const previewPitch = i => i === selected ? (pitch.value === '' ? null : Number(pitch.value)) : events[i].pitch;
+    const last = Math.min(events.length-1,selected+radius);
+    for (let i=Math.max(0,selected-radius); i<=last; i++) {
+      const midi = previewPitch(i);
+      const first = i;
+      let duration = single ? .45 : Math.min(1.5, events[i].ticks * .15);
+      while (i < last && events[i].tie && events[i].tie === events[i+1].tie &&
+             midi !== null && midi === previewPitch(i+1)) {
+        duration += Math.min(1.5, events[++i].ticks * .15);
+      }
       if (midi !== null) {
         const tone = audio.createOscillator();
         const volume = audio.createGain();
         tone.frequency.value = 440 * 2**((midi+shift-69)/12);
         volume.gain.setValueAtTime(0,time);
-        volume.gain.linearRampToValueAtTime(i===selected ? .2 : .1,time+.012);
+        volume.gain.linearRampToValueAtTime(first<=selected && selected<=i ? .2 : .1,time+.012);
         volume.gain.linearRampToValueAtTime(0,time+duration*.96);
         tone.connect(volume).connect(audio.destination);
         tone.start(time);

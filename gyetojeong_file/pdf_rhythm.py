@@ -308,7 +308,7 @@ def save_workbook(path, systems, order=None, locations=None):
     book = Workbook()
     score = book.active
     score.title = "정간보 입력"
-    score.append(["gyenames", "octave", "beats", "lyrics", "accidental", "measure", "meter", "pickup", "review"])
+    score.append(["gyenames", "octave", "beats", "lyrics", "accidental", "measure", "meter", "pickup", "review", "tie"])
     detail = book.create_sheet("원본 대조")
     detail.append(["쪽", "단", "마디", "시작 박(0 기준)", "음", "길이(박)", "붙임줄 연결", "X", "Y"])
     checks = book.create_sheet("마디 검사")
@@ -354,8 +354,15 @@ def save_workbook(path, systems, order=None, locations=None):
                 review = detail + (" · " + review if review else " — 원본과 대조하세요.")
             if tied and (event.get("draft_review") or previous.get("draft_review")):
                 tied = False
+            # Keep both printed positions at a barline. A chain ID belongs
+            # to this occurrence only, even when the score repeats.
+            chain = None
+            if tied and previous["measure"] != number:
+                origin = score.cell(score.max_row, 10)
+                chain = origin.value or str(score.max_row)
+                origin.value = chain
             previous = event
-            if tied:
+            if tied and not chain:
                 if review:
                     score.cell(score.max_row, 9, review)
                 duration = score.cell(score.max_row, 3)
@@ -376,7 +383,7 @@ def save_workbook(path, systems, order=None, locations=None):
             first = systems[0]["measures"][0]
             pickup = first["beats"]/factor if score.max_row == 1 and first["rhythm"] == "pickup" else None
             score.append([name, octave, length, event.get("lyric", ""), sign, event["measure"],
-                          meter, pickup, review])
+                          meter, pickup, review, chain])
     for sheet in book:
         sheet.freeze_panes = "A2"
         sheet.auto_filter.ref = sheet.dimensions

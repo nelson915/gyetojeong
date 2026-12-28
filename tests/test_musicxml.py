@@ -26,6 +26,10 @@ class MusicXMLTests(unittest.TestCase):
                 arc.write(EXAMPLE, "part.xml")
             book = generate(path, pdf=False)
             self.assertEqual(read_score(book, 0)[1].pitch, 70)
+            tied = [n for n in read_score(book, 0) if n.tie]
+            self.assertEqual([(n.measure, n.ticks) for n in tied], [("1", 8), ("2", 4)]*2)
+            self.assertEqual(tied[0].tie, tied[1].tie)
+            self.assertNotEqual(tied[1].tie, tied[2].tie)
             self.assertTrue(path.with_suffix(".xml_정간보.html").exists())
 
     def test_part_selection(self):
