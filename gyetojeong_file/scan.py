@@ -1,5 +1,6 @@
 """Read a scanned PDF or photograph using OpenCV and Audiveris."""
 import argparse
+from math import ceil
 import os
 import shutil
 import subprocess
@@ -16,15 +17,28 @@ from gyetojeong_file.musicxml import generate
 from gyetojeong_file.scan_score import prepare_xml, staff_boxes
 
 
-def pages(path):
+# Audiveris 5.11 rejects a sheet larger than 20 megapixels.
+MAX_SHEET_PIXELS = 20_000_000
+
+
+def pages(path, full_page=False):
     if path.suffix.lower() == ".pdf":
         with pymupdf.open(path) as doc:
             for page in doc:
-                pix = page.get_pixmap(dpi=330, colorspace=pymupdf.csGRAY)
+                rect = page.rect
+                # Limit before rendering to avoid allocating huge scans at 330 dpi.
+                if full_page and ceil(rect.width*330/72) * ceil(rect.height*330/72) > MAX_SHEET_PIXELS:
+                    scale = min(2400/rect.width, 3200/rect.height)
+                    pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale),
+                                          colorspace=pymupdf.csGRAY)
+                else:
+                    pix = page.get_pixmap(dpi=330, colorspace=pymupdf.csGRAY)
                 yield np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width)
     else:
         with Image.open(path) as image:
             gray = ImageOps.exif_transpose(image).convert("RGBA")
+            if full_page and gray.width * gray.height > MAX_SHEET_PIXELS:
+                gray.thumbnail((2400, 3200), Image.Resampling.LANCZOS)
             canvas = Image.new("L", gray.size, 255)
             canvas.paste(gray.convert("L"), mask=gray.getchannel("A"))
             yield np.asarray(canvas)
@@ -116,7 +130,7 @@ def prepare(gray):
 
 def prepare_score(path, output, full_page=False):
     images = []
-    for i, gray in enumerate(pages(path), 1):
+    for i, gray in enumerate(pages(path, full_page), 1):
         if path.suffix.lower() != ".pdf":
             gray = photo_page(gray)
         if full_page:

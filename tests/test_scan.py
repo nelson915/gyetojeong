@@ -43,6 +43,21 @@ class ScanTests(unittest.TestCase):
         self.page[60:62, 70:] = 0
         self.assertFalse(tie_arc(self.page, 20, 120, 40, 20))
 
+    def test_full_page_pdf_limits_oversized_sheets_only(self):
+        import tempfile
+        from pathlib import Path
+        import pymupdf
+        from gyetojeong_file.scan import pages
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "size.pdf"
+            with pymupdf.open() as doc:
+                doc.new_page(width=2400, height=3200)
+                doc.new_page(width=72, height=144)
+                doc.save(path)
+            large, small = pages(path, full_page=True)
+            self.assertEqual(large.shape, (3200, 2400))
+            self.assertEqual(small.shape, (660, 330))
+
     def test_blank(self):
         from gyetojeong_file.scan import prepare
         self.page[:] = 255
