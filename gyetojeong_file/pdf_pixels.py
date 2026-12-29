@@ -8,7 +8,7 @@ from gyetojeong_file.optical import Detector
 from gyetojeong_file.pdf_draft import separated_melody
 from gyetojeong_file.pdf_notes import RecognitionError, Staff, assign_pitches, note_heads
 from gyetojeong_file.gyetojeong import METERS
-from gyetojeong_file.pdf_rhythm import capacity, check_measure
+from gyetojeong_file.pdf_rhythm import capacity, check_measure, crossing_melody
 
 INK = bytes(int(i < 170) for i in range(256))
 RUN = re.compile(b'\x01+')
@@ -184,6 +184,21 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
             return 0
         return fill-outside+.4*balance
 
+    def stacked_top(cx, cy, tip, bottom):
+        # Touching thirds can be darker at the join than at either head.
+        # Follow only a continuous stack, stopping at its upper ink edge.
+        for step in range(1, 14):
+            y = cy-step*g/2
+            if y < tip+1.65*g or density(cx, y, .85, .7) < .8:
+                break
+            if density(cx, y-.65*g, .6, .24) > .22:
+                continue
+            if (bottom-y >= .9*g and density(cx, y+g, .85, .7) >= .8
+                    and density(cx-.86*g, y, .35, .6) < .28):
+                return y
+            break
+        return cy
+
     def whole_note(left, right):
         # Search the empty portion of the measure. A whole note is a wide
         # oval with white space in its centre, including across a staff line.
@@ -266,6 +281,8 @@ def read_marks(rows, staff, stem_rows=None, repaired=False, directions=None, det
                         cy = y
             # Antialiasing can darken the opening in a low-resolution half note.
             hollow = density(cx, cy, .44, .38) < .6
+        if side == -1 and not hollow and not independent and b-tip > 3.6*g:
+            cy = stacked_top(cx, cy, tip, b)
         if (detail and paired and side == -1 and not hollow
                 and density(cx, cy-.78*g, .58, .28) > .7
                 and density(cx, cy-1.24*g, .55, .28) < .25
@@ -606,30 +623,6 @@ def repeated_signature(repeated):
         if key and votes >= 2 and votes * 2 > len(repeated):
             return key
     return 0
-
-
-def crossing_melody(events, target, gap):
-    """Follow stems through a crossing only when both voices span the bar."""
-    up = [e for e in events if e['stem'] == 'up']
-    down = [e for e in events if e['stem'] == 'down']
-    if min(len(up), len(down)) < 2 or len(up)+len(down) != len(events):
-        return None
-    # Check the printed positions of simultaneous onsets as well as duration.
-    # Reject an extra stem, two unrelated fragments, or a duplicated unison.
-    def onsets(part):
-        time, starts = 0, {}
-        for note in part:
-            starts[time] = note
-            time += note['beats']
-        return starts if abs(time-target) < 1e-6 else {}
-
-    high, low = onsets(up), onsets(down)
-    common = high.keys() & low.keys()
-    if len(common) < 2 or any(abs(high[t]['x']-low[t]['x']) > .5*gap for t in common):
-        return None
-    if sum(high[t]['y']+.75*gap <= low[t]['y'] for t in common) < 2:
-        return None
-    return up
 
 
 def _read_page(pixels, width, scale, page, first, meter, key, mode, repaired=False, region=None):

@@ -138,6 +138,58 @@ def align_seconds(notes, stems, gap):
             note["x"] = a["x"]
 
 
+def crossing_melody(events, target, gap):
+    """Follow stems through a crossing only when both voices span the bar."""
+    if not target or any(not e.get('beats') or e.get('grace') for e in events):
+        return None
+    up = [e for e in events if e.get('stem') == 'up']
+    down = [e for e in events if e.get('stem') == 'down']
+    if min(len(up), len(down)) < 2 or len(up)+len(down) != len(events):
+        return None
+    if any(e.get('lyric') for e in down):
+        return None
+    # Check the printed positions of simultaneous onsets as well as duration.
+    # Reject an extra stem, two unrelated fragments, or a duplicated unison.
+    def onsets(part):
+        time, starts = 0, {}
+        for note in part:
+            starts[time] = note
+            time += note['beats']
+        return starts if abs(time-target) < 1e-6 else {}
+
+    high, low = onsets(up), onsets(down)
+    common = high.keys() & low.keys()
+    if len(common) < 2 or any(abs(high[t]['x']-low[t]['x']) > .5*gap for t in common):
+        return None
+    above = sum(high[t]['y']+.75*gap <= low[t]['y'] for t in common)
+    if above < 2 or above*2 <= len(common):
+        return None
+    return up
+
+
+def piano_notes(system, marks, gap):
+    """Check independent stems before reducing simultaneous heads to chords."""
+    by_bar = {bar["number"]: [] for bar in system["measures"]}
+    for note in system["notes"]:
+        by_bar[note["measure"]].append(note)
+    silent = {r["measure"] for r in system["rests"]}
+    result = []
+    for bar in system["measures"]:
+        notes = by_bar[bar["number"]]
+        # Dots are resolved after chord reduction. Never infer two complete
+        # voices while an augmentation or a rest remains unassigned.
+        if (bar["number"] not in silent and len(notes) >= 4 and
+                not any(c == "™" and bar["left"] <= x < bar["right"] for x, _, c in marks)):
+            target = capacity(bar.get("meter", system["meter"]))
+            melody = crossing_melody(notes, target, gap)
+            if melody:
+                for note in melody:
+                    note["voice_review"] = "기둥이 위로 향한 성부를 선택했어요. 원본과 대조하세요."
+                notes = melody
+        result.extend(notes)
+    return result
+
+
 def highest_notes(notes, gap):
     """Keep the upper note of a vertical chord and share the stem duration."""
     result = []
@@ -220,6 +272,8 @@ def read_system(system, drawings, glyphs, words=()):
                 1.4*g < r.x0-n["x"] < 2.3*g and abs(r.y1-n["y"]) < .55*g for r in dots):
             n["beats"] *= 1.5
     align_seconds(system["notes"], stems, g)
+    if system.get("paired") and not system.get("guitar"):
+        system["notes"] = piano_notes(system, marks, g)
     system["notes"] = highest_notes(system["notes"], g)
     for bar in system["measures"]:
         events = sorted((n for n in system["notes"] + rests if n["measure"] == bar["number"]),
@@ -347,6 +401,8 @@ def save_workbook(path, systems, order=None, locations=None):
                 review = "그림에서 추정한 음높이와 길이입니다. 원본을 확인하세요."
             if event.get("chord"):
                 review = "화음에서 가장 높은 음을 선택했습니다. 원본을 확인하세요."
+            if event.get("voice_review"):
+                review = event["voice_review"]
             if event.get("draft_review"):
                 review = event["draft_review"]
             if event.get("grace_pitches"):

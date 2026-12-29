@@ -103,3 +103,22 @@ class RhythmTests(unittest.TestCase):
         connect(system(b, c), prev, [Rect(10, 15, 23, 17), Rect(23, 15, 43, 17)])
         self.assertEqual((b["midi"], c["midi"]), (73, 73))
         self.assertTrue(b["tie_in"] and b["tie_out"] and c["tie_in"])
+
+    def test_piano_crossing_preserves_up_stems_before_chord_reduction(self):
+        def read(paired, incomplete=False):
+            voices, lines = [], []
+            for x, high, low in [(10, 12, 24), (30, 14, 22), (50, 20, 12), (70, 14, 22)]:
+                voices.extend([dict(note(x), y=y) for y in sorted([high, low])])
+                lines.append(dict(type='s', rect=Rect(x+5.2, high-14, x+5.2, high)))
+                if x != 70 or not incomplete:
+                    lines.append(dict(type='s', rect=Rect(x, low, x, low+14)))
+            score = dict(system(*voices), paired=paired)
+            read_system(score, lines, [])
+            return score['notes']
+
+        chosen = read(True)
+        self.assertEqual([n['y'] for n in chosen], [12, 14, 20, 14])
+        self.assertTrue(all('기둥' in n['voice_review'] for n in chosen))
+        self.assertEqual([n['beats'] for n in chosen], [1]*4)
+        for fallback in [read(False), read(True, incomplete=True)]:
+            self.assertEqual([n['y'] for n in fallback], [12, 14, 12, 14])

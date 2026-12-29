@@ -340,6 +340,16 @@ class PianoVoiceTests(unittest.TestCase):
         down[1]['x'] += 9
         self.assertIsNone(crossing_melody(up+down, 3, 10))
 
+    def test_crossing_requires_a_clear_upper_voice(self):
+        up = [dict(x=x, y=20, beats=1, stem='up') for x in (10, 30, 50, 70)]
+        down = [dict(x=x, y=y, beats=1, stem='down')
+                for x, y in zip((10, 30, 50, 70), (40, 10, 10, 40))]
+        self.assertIsNone(crossing_melody(up+down, 4, 10))
+        down[1]['y'] = 40
+        self.assertEqual(crossing_melody(up+down, 4, 10), up)
+        down[0]['lyric'] = '봄'
+        self.assertIsNone(crossing_melody(up+down, 4, 10))
+
     def test_interleaved_accompaniment_is_removed_only_on_piano(self):
         def read(connected, mode):
             pix = pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.Pixmap(

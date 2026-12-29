@@ -88,3 +88,12 @@ class RhythmRetryTests(unittest.TestCase):
         for _ in range(2):
             recover_rests(rows, self.staff, [], rests, detector)
         self.assertEqual([r[2] for r in rests], [1])
+
+    def test_dense_chords_choose_top_edge_and_ignore_nearby_beam(self):
+        for x, heads in [(135, [140, 160, 180]), (240, [150, 170]), (360, [160])]:
+            for y in heads:
+                self.draw.ellipse((x-25, y-11, x, y+11), fill=1)
+            self.draw.line((x, 80, x, heads[-1]), fill=1, width=2)
+        self.draw.rectangle((335, 80, 360, 89), fill=1)
+        _, marks = read_marks(self.rows(), self.staff)
+        self.assertEqual([(y, beats) for _, y, beats in marks], [(140, 1), (150, 1), (160, .5)])
