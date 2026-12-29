@@ -22,6 +22,21 @@ site = Path(sys.argv[1]).resolve()
 examples = Path(__file__).resolve().parents[1] / 'examples'
 
 
+def camera_photo():
+    """Synthetic tilted paper on a desk, lit more strongly from the right."""
+    import cv2
+    import numpy as np
+
+    score = cv2.imdecode(np.frombuffer(piano_picture('png'), np.uint8), cv2.IMREAD_GRAYSCALE)
+    h, w = score.shape
+    src = np.float32([[0, 0], [w-1, 0], [w-1, h-1], [0, h-1]])
+    dst = np.float32([[92, 32], [w+38, 85], [w+105, h+35], [40, h+100]])
+    photo = cv2.warpPerspective(score, cv2.getPerspectiveTransform(src, dst),
+                                (w+150, h+140), borderValue=40)
+    photo = (photo*np.linspace(.52, 1, photo.shape[1])).astype('uint8')
+    return cv2.imencode('.jpg', photo)[1].tobytes()
+
+
 def sample_pdf(font_name="OpusStd"):
     # Synthetic music glyph positions, no third-party score or font embedded.
     with pymupdf.open() as doc:
@@ -462,6 +477,33 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
         assert editor.locator('body').evaluate('el=>el.scrollWidth<=innerWidth')
         page.go_back()
         page.wait_for_selector('iframe', state='detached')
+    # A full sheet on a dark surface is rectified before reading. Source
+    # positions must refer to the flattened page, not the camera frame.
+    camera = camera_photo()
+    page.set_input_files('#file', dict(name='desk.jpg', mimeType='image/jpeg', buffer=camera))
+    assert page.input_value('[name=photoCorrection]') == 'auto'
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.click('#submit')
+    page.wait_for_function("!document.querySelector('#submit').disabled")
+    assert not page.inner_text('#status'), page.inner_text('#status')
+    state = json.loads(editor.locator('#state').text_content())
+    assert '원근과 밝기' in state['source']['notice']
+    assert state['meter'] == '2/4'
+    assert [(n['pitch'], n['ticks']) for n in state['events']] == [(67, 4)]*4
+    anchor = state['source']['pages'][0]['anchors']['1']
+    assert abs(anchor[0]-20/360) < .01 and abs(anchor[1]-80/260) < .01
+    page.go_back()
+    page.wait_for_selector('iframe', state='detached')
+    page.check('[name=workflow][value=manual]')
+    page.set_input_files('#file', dict(name='desk.jpg', mimeType='image/jpeg', buffer=camera))
+    page.select_option('[name=photoCorrection]', 'off')
+    page.click('#drawStaff')
+    page.wait_for_function("!document.querySelector('#drawStaff').disabled")
+    image = editor.locator('#layoutImage')
+    image.evaluate('img=>img.decode()')
+    assert abs(image.evaluate('img=>img.naturalWidth/img.naturalHeight') - 1230/920) < .002
+    page.go_back()
+    page.wait_for_selector('iframe', state='detached')
     # Direct entry also works on a photo, before attempting recognition.
     page.check('[name=workflow][value=manual]')
     page.set_input_files('#file', dict(name='direct.png', mimeType='image/png',

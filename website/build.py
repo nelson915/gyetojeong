@@ -42,7 +42,7 @@ with ZipFile(OUT / "engine.zip", "w", ZIP_DEFLATED) as bundle:
 for name in ("yul.otf", "landscape.svg", "FONT-LICENSE.txt", "BLANK-LICENSE.txt"):
     shutil.copy(APP / name, OUT)
 # Pin the worker and both parsers to the same build in browser caches.
-worker = (HERE / "worker.js").read_text()
+worker = (HERE / "photo.js").read_text() + "\n" + (HERE / "worker.js").read_text()
 for asset in ("engine.zip", "pdf-reader.js"):
     digest = hashlib.sha256((OUT / asset).read_bytes()).hexdigest()[:16]
     worker = worker.replace(asset, f"{asset}?v={digest}")

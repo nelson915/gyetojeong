@@ -99,6 +99,8 @@ def convert_pdf(reader, path, options):
 
     if options.get("imageMeter"):
         systems = raster_score(options)
+        if options.get("rectified"):
+            systems[0]["rectified"] = True
     else:
         systems = read_pdf(lambda: extract_pages(pages(reader), capture), raster_score,
                            options.get("pdfDraft") == "auto")

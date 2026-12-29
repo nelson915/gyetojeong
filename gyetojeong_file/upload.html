@@ -131,6 +131,10 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
 <option value="12/8">그림 판독 · 12/8박자</option>
 </select></label>
 <p id="draftDetails" hidden style="font-size:14px">실험 기능 · 디지털 PDF의 위 오선에서 한 선율을 고릅니다. 화음과 반주가 섞이면 음역과 기둥 방향으로 위 성부를 추정해요. 꾸밈음을 생략하거나 리듬을 추정할 수 있어요. 박자가 바뀌면 첫 박자 기준으로 표시하고 재생합니다. 변환 후 ‘인식 확인’에서 원본과 대조하세요.</p>
+<label id="photoOptions" hidden>사진 보정<select name="photoCorrection">
+<option value="auto">자동 · 종이 네 모서리가 보이면 원근과 그림자 보정</option>
+<option value="off">원근 보정 끄기 · 원본 구도 유지</option>
+</select></label>
 <div id="pixelDetails" hidden>
 <label>오선 선택<select name="imageStaff">
 <option value="auto">자동 · 연결된 피아노 오선은 위쪽만</option>
@@ -221,6 +225,7 @@ function update(){
     option.hidden=option.disabled=image ? option.value!=='auto'&&!option.value.includes('/') : option.value==='auto';
   }
   $('#pdfInfo').hidden=!pdf;
+  $('#photoOptions').hidden=!image;
   $('#pixelOptions').hidden=!(pdf||image)||fields.mode.value!=='solo';
   const draft=fields.imageMeter.value==='draft';
   $('#draftDetails').hidden=!draft;
@@ -285,6 +290,7 @@ async function openScore(score,options){
   options.ext=ext;
   options.title=options.title||score.name.replace(/\.[^.]+$/,'');
   if(standalone){
+    if(!$('#photoOptions').hidden) options.photoCorrection=fields.photoCorrection.value!=='off';
     statusLine.textContent=worker?'정간보를 만드는 중입니다…':'변환 도구를 준비하고 있어요. 처음에는 시간이 조금 걸려요…';
     if(['.jpg','.jpeg','.png','.webp'].includes(ext)) statusLine.textContent='이미지에서 오선과 음표를 찾고 있어요…';
     if(ext==='.pdf') statusLine.textContent='PDF 도구를 준비하고 오선과 음표를 읽고 있어요…';
@@ -297,6 +303,7 @@ async function openScore(score,options){
       correctionKey='gyetojeong:fixes:1:'+id+JSON.stringify([
         options.imageMeter,options.imageStaff,options.imageKey,options.pdfDraft
       ]);
+      if(options.photoCorrection===false) correctionKey+=':uncropped';
     }
     const bytes=await processScore(buffer,options);
     history.pushState({},'', '#score');

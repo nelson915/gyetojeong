@@ -35,7 +35,7 @@ def process(data, settings, reader):
   return py;
 }
 // Render one photo in the worker. The parser reuses the grayscale pixels for source excerpts.
-async function openImage(buffer) {
+async function openImage(buffer, options) {
   const header = new Uint8Array(buffer);
   const jpeg = header[0]===255 && header[1]===216 && header[2]===255;
   const png = [137,80,78,71,13,10,26,10].every((byte,i)=>header[i]===byte);
@@ -45,7 +45,7 @@ async function openImage(buffer) {
   const bitmap = await createImageBitmap(new Blob([buffer]));
   try {
     const ratio = Math.min(3, 2400/bitmap.width, 3200/bitmap.height);
-    const width = Math.round(bitmap.width*ratio), height = Math.round(bitmap.height*ratio);
+    let width = Math.round(bitmap.width*ratio), height = Math.round(bitmap.height*ratio);
     if (width<120 || height<80) throw Error('ValueError: 이미지가 너무 작거나 좁아요. 오선 전체가 보이는 이미지를 선택하세요.');
     const canvas = new OffscreenCanvas(width,height);
     const ctx = canvas.getContext('2d',{willReadFrequently:true});
@@ -53,10 +53,24 @@ async function openImage(buffer) {
     ctx.fillRect(0,0,width,height);
     ctx.drawImage(bitmap,0,0,width,height);
     const rgba=ctx.getImageData(0,0,width,height).data;
-    const pixels=new Uint8Array(width*height);
+    let pixels=new Uint8Array(width*height);
     for(let i=0,j=0;i<pixels.length;i++,j+=4)
       pixels[i]=(77*rgba[j]+150*rgba[j+1]+29*rgba[j+2])>>8;
-    // Retain a bounded, correctly oriented color preview, without EXIF data.
+    const corners=options.photoCorrection!==false && paperCorners(pixels,width,height);
+    if (corners) {
+      ({pixels,width,height}=rectifyPhoto(pixels,width,corners));
+      options.rectified=true;
+      // The editor and the recognizer must use the same coordinate frame.
+      canvas.width=width;
+      canvas.height=height;
+      const page=ctx.createImageData(width,height);
+      for (let i=0,j=0;i<pixels.length;i++,j+=4) {
+        page.data[j]=page.data[j+1]=page.data[j+2]=pixels[i];
+        page.data[j+3]=255;
+      }
+      ctx.putImageData(page,0,0);
+    }
+    // Retain a bounded, correctly oriented preview, without EXIF data.
     const reader = {count:()=>1, raster:()=>({pixels,width,scale:1})};
     try {
       const blob = await canvas.convertToBlob({type:'image/jpeg', quality:.88});
@@ -77,7 +91,7 @@ onmessage = async ({data:{buffer, options}}) => {
   try {
     py = await engine;
     if (image) {
-      reader = await openImage(buffer);
+      reader = await openImage(buffer, options);
     } else if (pdf) {
       if (options.mode !== 'solo') throw Error('ValueError: PDF는 단선율로 열어 주세요.');
       const {openScorePDF} = await import('./pdf-reader.js');

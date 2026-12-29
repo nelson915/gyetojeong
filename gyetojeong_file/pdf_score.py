@@ -325,6 +325,8 @@ def assemble(path, systems, make_source, instrument, shift, title, pdf=False, dr
     elif any(b.get('retried') for b in bars):
         source['notice'] = (source.get('notice', '') +
                             ' 다시 판독한 마디가 있어요. 인식 확인에서 원본과 대조하세요.').strip()
+    if systems[0].get("rectified"):
+        source["notice"] = ("사진의 원근과 밝기를 자동 보정했어요. " + source.get("notice", "")).strip()
     if draft:
         source["draft"] = True
         # Keep playback ranges aligned with the printed measures in mixed meter.
